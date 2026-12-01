@@ -1,0 +1,9 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+tools/raw/
+tools/packed/
+tools/manifest.json
+__pycache__/
+.DS_Store

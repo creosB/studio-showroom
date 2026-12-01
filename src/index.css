@@ -1,0 +1,105 @@
+@import "tailwindcss";
+
+@theme {
+  --color-background: oklch(0.975 0.004 90);
+  --color-foreground: oklch(0.21 0.02 270);
+  --color-primary: oklch(0.21 0.02 270);
+  --color-primary-foreground: oklch(1 0 0);
+  --color-secondary: oklch(0.21 0.02 270 / 0.06);
+  --color-secondary-foreground: oklch(0.21 0.02 270);
+  --color-muted: oklch(0.21 0.02 270 / 0.06);
+  --color-muted-foreground: oklch(0.4701 0.0235 270);
+  --color-accent: oklch(0.21 0.02 270 / 0.08);
+  --color-accent-foreground: oklch(0.21 0.02 270);
+  --color-destructive: oklch(0.52 0.2108 25);
+  --color-border: oklch(0.21 0.02 270 / 0.1);
+  --color-input: oklch(0.21 0.02 270 / 0.15);
+  --color-ring: oklch(0.21 0.02 270);
+
+  --color-paper: oklch(0.988 0.003 90);
+  --color-ink-soft: oklch(0.47 0.015 270);
+  --color-well: oklch(0.948 0.005 90);
+  --color-rule: oklch(0.885 0.006 90);
+  --color-shade: oklch(0.3 0.03 270);
+  --color-tone: oklch(0.9 0.05 262);
+  --color-price: oklch(0.9 0.05 262);
+
+  --font-sans: "DM Sans", sans-serif;
+  --font-display: "Epilogue", sans-serif;
+
+  --text-xs: 12px;
+  --text-xs--line-height: calc(18 / 12);
+  --text-sm: 14px;
+  --text-sm--line-height: calc(20 / 14);
+  --text-base: 16px;
+  --text-base--line-height: calc(24 / 16);
+  --text-lg: 17px;
+  --text-lg--line-height: calc(24 / 17);
+  --text-xl: 18px;
+  --text-xl--line-height: calc(24 / 18);
+  --text-2xl: 20px;
+  --text-2xl--line-height: calc(24 / 20);
+  --text-3xl: 22px;
+  --text-3xl--line-height: calc(26 / 22);
+  --text-4xl: 25px;
+  --text-4xl--line-height: calc(28 / 25);
+
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  --radius-2xl: 32px;
+
+  --spacing: 4px;
+  --default-transition-duration: 200ms;
+  --default-transition-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+    outline-color: color-mix(in oklab, var(--color-ring) 50%, transparent);
+  }
+  :root {
+    accent-color: var(--color-primary);
+    caret-color: var(--color-primary);
+  }
+  ::selection {
+    background-color: color-mix(in oklab, var(--color-primary) 25%, transparent);
+  }
+  html,
+  body {
+    height: 100%;
+  }
+  body {
+    margin: 0;
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-size: var(--text-base);
+    line-height: var(--text-base--line-height);
+    font-weight: 400;
+  }
+  #root {
+    height: 100dvh;
+    overflow: auto;
+  }
+  h1,
+  h2,
+  h3,
+  p {
+    text-wrap: pretty;
+  }
+}
+
+@layer components {
+  [data-slot="button"]:active:not(:disabled) {
+    translate: 0 1px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:root {
+    --default-transition-duration: 0s;
+  }
+}

@@ -1,13 +1,16 @@
 """Builds one runway look from a folder of pictures and a small look.json, then repacks the showroom.
 
-  python tools/buildlook.py <look folder> [--work DIR] [--dry]
+  python tools/buildlook.py <look folder> [--work DIR] [--dry] [--poses]
 
 Folder: look.json, front.png, turn_a.png (45, 90, 135, 180), turn_b.png (225, 270, 315).
 Every option value after the first adds <key>_<value>_front.png, <key>_<value>_turn_a.png and <key>_<value>_turn_b.png.
 look.json lists up to 5 options: {key, label, values: [[id, label, price add], ...], kind, marks}. The first value is
 what front.png shows. kind hem, doors or zip moves the part and takes two values; anything else is a morph (the
 default) with up to 4 values. marks are optional overrides, except for zip, which needs centre, teeth and travel.
-look.json may list up to 4 poses: [[id, label], ...]; each adds pose_<id>_front.png, the same look in another stance.
+look.json may list up to 8 poses: [[id, label], ...]; each adds pose_<id>_front.png, the same look in another stance.
+A pose that reaches past the plate takes a third item, {"wide": true}; {"scale": 0.99} pins its size when the face misleads.
+--poses rebuilds only the poses of a look that was built before.
+look.json may name a model (a folder under model/) and, as "of", the look this one recasts with that model.
 The work folder holds model/<id>/{base,turn_a,turn_b}.png, models/ and pack/. Exit code 1 when the gate fails.
 """
 import argparse, itertools, json, os, re, sys
@@ -15,7 +18,7 @@ import argparse, itertools, json, os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 ap = argparse.ArgumentParser()
-ap.add_argument('look'); ap.add_argument('--work', default=os.path.join(REPO, '..', 'fashion-study')); ap.add_argument('--dry', action='store_true')
+ap.add_argument('look'); ap.add_argument('--work', default=os.path.join(REPO, '..', 'fashion-study')); ap.add_argument('--dry', action='store_true'); ap.add_argument('--poses', action='store_true')
 args = ap.parse_args()
 LOOK, WORK = os.path.abspath(args.look), os.path.abspath(args.work)
 os.environ.setdefault('LOOKKIT_MODELS', os.path.join(WORK, 'models'))
@@ -27,8 +30,9 @@ from PIL import Image
 import lookkit, turnkit, partkit, showkit, shapekit
 
 GATE = {'face': 0.95, 'head_diff': 1.0, 'turn_match': 0.7, 'turn_head_diff': 1.0, 'outside': 0.001, 'axis_drift': 14.0, 'halo': 120}
-MOST = {'options': 5, 'values': 4, 'poses': 4}
+MOST = {'options': 5, 'values': 4, 'poses': 8}
 POSE_REACH = 0.16
+WIDE = {'size': (1792, 1920), 'at': (384, 384), 'rise': 6}
 MOVES = ('hem', 'doors', 'zip')
 ZIP = {'gap': 0.045, 'reach': 0.16, 'notch': 0.07}
 DOORS = {'depth': 0.22}
@@ -39,13 +43,13 @@ SEAM_HOLD = 0.05
 SEAM_REACH = 0.08
 WORD = re.compile(r'^[a-z][a-z0-9]*$')
 SKIN, CLOTHES = (turnkit.BODY, turnkit.FACE), turnkit.CLOTHES
+MODEL = 'atelier-01'
 CELL = (turnkit.W, turnkit.H)
 disc = partkit.disc
 
 def path(name): return os.path.join(LOOK, name)
 def mask_plate(m):
     out = np.zeros(m.shape + (4,), np.float32); out[..., :3] = 1; out[..., 3] = m; return out
-def small(im): return partkit.unpremul(cv2.resize(partkit.premul(im), CELL, interpolation=cv2.INTER_AREA))
 
 def changed_rows(front, raw, base):
     """Rows an option changes: lay its picture over the look by the whole body and read where the two differ."""
@@ -129,12 +133,17 @@ def tidy(view):
 def cells(sheet): return [sheet[(i // 4) * turnkit.H:(i // 4 + 1) * turnkit.H, (i % 4) * turnkit.W:(i % 4 + 1) * turnkit.W] for i in range(8)]
 def tiled(parts): return np.concatenate([np.concatenate(parts[:4], 1), np.concatenate(parts[4:], 1)], 0)
 
-def measure(sheet):
-    alphas = [c[..., 3] for c in cells(sheet)]; axis = []
-    for a in alphas:
-        head = a[: int(0.14 * turnkit.H)] > 0.1; axis.append(float((head.sum(0) * np.arange(turnkit.W)).sum() / max(head.sum(), 1)))
+def axes(sheet):
+    out = []
+    for a in [c[..., 3] for c in cells(sheet)]:
+        head = a[: int(0.14 * turnkit.H)] > 0.1; out.append(float((head.sum(0) * np.arange(turnkit.W)).sum() / max(head.sum(), 1)))
+    return out
+
+def measure(sheet, home):
+    """How far the head wanders between neighbouring views, beyond what the model's own turn does, and the worst halo."""
+    alphas = [c[..., 3] for c in cells(sheet)]; off = [a - b for a, b in zip(axes(sheet), home)]
     halo = [int(((a > 0.05) & (a < 0.95) & (cv2.dilate((a > 0.95).astype(np.uint8), disc(3)) == 0)).sum()) for a in alphas]
-    return {'axis_drift': round(max(abs(axis[i] - axis[(i + 1) % 8]) for i in range(8)), 2), 'halo': max(halo)}
+    return {'axis_drift': round(max(abs(off[i] - off[(i + 1) % 8]) for i in range(8)), 2), 'halo': max(halo)}
 
 def band_of(cover):
     """The rows an option really occupies, as fractions: slivers along the outline do not count."""
@@ -177,7 +186,7 @@ def banded(view, like, edges):
 
 def on_body(row, height): return row if 0.18 * height < row < 0.93 * height else None
 
-def turned(prefix, front, ref, like=None, rows=None, band=None):
+def turned(prefix, front, ref, home, like=None, rows=None, band=None):
     views, rep = turnkit.turn(path(prefix + 'turn_a.png'), path(prefix + 'turn_b.png'), ref)
     views = {a: tidy(v) for a, v in views.items()}; edges = {}
     for a in views if like else ():
@@ -185,7 +194,7 @@ def turned(prefix, front, ref, like=None, rows=None, band=None):
         views[a] = toned(views[a], like[a], rows, lambda p: turnkit.skin_weight(p, lab), ref[a]['chin'] + 2)
         if band: edges[a] = edges_of(band, like[a]); views[a] = banded(views[a], like[a], edges[a])
     sheet = turnkit.atlas(front, views)
-    return sheet, views, edges, {'views': rep, **measure(sheet)}, turnkit.crisp_sheet(views, ref, rep)
+    return sheet, views, edges, {'views': rep, **measure(sheet, home)}, turnkit.crisp_sheet(views, ref, rep)
 
 def zone_plate(cover):
     return mask_plate(cv2.GaussianBlur(cv2.dilate(cover, disc(4)).astype(np.float32), (0, 0), 2))
@@ -195,12 +204,86 @@ def turn_zone(front_zone, edges):
     strips = [np.repeat(band_mask(edges[a])[:, None], turnkit.W, 1) for a in turnkit.ANGLES]
     return mask_plate(tiled([cv2.resize(front_zone[..., 3], CELL, interpolation=cv2.INTER_AREA)] + strips))
 
-def pack_turn(name, sheet, more):
+def pack_turn(name, sheet, more, late):
     im = Image.fromarray((np.clip(sheet, 0, 1) * 255 + 0.5).astype(np.uint8), 'RGBA')
     im.save(f'{showkit.OUT}/turn_{name}.webp', 'WEBP', quality=82, method=6, exact=True)
-    showkit.M['turns'][name] = {'w': im.size[0], 'h': im.size[1], 'cols': 4, 'rows': 2, **more}
+    showkit.M['turns'][name] = {'w': im.size[0], 'h': im.size[1], 'cols': 4, 'rows': 2, **more, **showkit.LATE[late]}
     relief = tiled([shapekit.bake(c, turnkit.TOP + 0.13) for c in cells(sheet)])
-    showkit.shape(f'turn_{name}', relief, size=(relief.shape[1] // 2, relief.shape[0] // 2))
+    showkit.shape(f'turn_{name}', relief, size=(relief.shape[1] // 2, relief.shape[0] // 2), late=late)
+
+def faces(im):
+    """The clearest face in a picture, looked for at three sizes: a pose can carry it small, tilted or off centre."""
+    bgr = lookkit.on_white(im); found = []
+    for k in (1.0, 0.5, 1.5):
+        b = cv2.resize(bgr, None, fx=k, fy=k) if k != 1 else bgr
+        _, f = cv2.FaceDetectorYN.create(f'{lookkit.MODELS}/face_detection_yunet.onnx', '', (b.shape[1], b.shape[0]), 0.6, 0.3, 50).detect(b)
+        if f is not None: found.append(f[np.argmax(f[:, 2] * f[:, 3])] / np.array([k] * 14 + [1]))
+    if not found: sys.exit('no face found in a pose picture')
+    return max(found, key=lambda f: f[14])
+
+def sole(im): return int(np.where((im[..., 3] > 0.5).sum(1) > 3)[0].max())
+
+def wide(front, raw, scale=None):
+    """A pose on a wider plate: brought to the standing figure's size by her face, her eyes over the standing eyes,
+    her lowest foot on the standing floor line. Returns the plate and how it sits against a standing plate."""
+    (w, h), (ox, oy) = WIDE['size'], WIDE['at']; fb, fp = faces(front), faces(raw)
+    eyes = lambda f: np.array([(f[4] + f[6]) / 2, (f[5] + f[7]) / 2]); apart = lambda f: np.hypot(f[4] - f[6], f[5] - f[7])
+    floor, low = sole(front), sole(raw); eb, ep = eyes(fb), eyes(fp)
+    s = scale or min((apart(fb) / apart(fp) + np.sqrt(fb[2] * fb[3] / (fp[2] * fp[3]))) / 2, (floor - eb[1] + WIDE['rise']) / (low - ep[1]))
+    A = np.array([[s, 0, ox + eb[0] - ep[0] * s], [0, s, oy + floor - low * s]], np.float32)
+    plate = partkit.unpremul(cv2.warpAffine(partkit.premul(raw), A, (w, h), flags=cv2.INTER_AREA if s < 1 else cv2.INTER_CUBIC, borderValue=0))
+    chin = (A[1, 2] + s * (fp[1] + fp[3]) + 3) / h
+    seat = [round(max(w, h) / max(front.shape[:2]), 4), round((ox + turnkit.PU * front.shape[1]) / w, 4), round((oy + turnkit.SOLE * front.shape[0]) / h, 5)]
+    return plate, {'seat': seat, 'chin': round(float(chin), 4)}, {'scale': round(float(s), 3), 'cut': bool((raw[[0, -1], :, 3] > 0.5).any() or (raw[:, [0, -1], 3] > 0.5).any())}
+
+def stances(spec, name, front, base):
+    """Every pose of a look: plates, the flows that carry the plain ones, how the wide ones sit, and the book entries."""
+    plates, flows, seats, report, entries = {}, [], {}, {'fronts': {}, 'poses': {}}, []
+    for pose, label, *more in spec['poses']:
+        stance = f'{name}_pose_{pose}'; how = more[0] if more else {}; raw = lookkit.rd(path(f'pose_{pose}_front.png'))
+        if how.get('wide'):
+            plates[stance], seats[stance], report['poses'][stance] = wide(front, raw, how.get('scale'))
+        else:
+            plates[stance], report['fronts'][stance] = lookkit.lock(raw, base); flows.append((stance, front, plates[stance], POSE_REACH))
+        entries.append({'id': pose, 'label': label, 'plate': stance, 'flow': None if how.get('wide') else stance})
+    return plates, flows, seats, report, entries
+
+def pack_plates(plates, extra, seats, late):
+    for key, im in plates.items():
+        seat = seats.get(key)
+        showkit.save(key, im, q=90 if seat else 86, extra={**extra.get(key, {}), **(seat or {})}, late=late or bool(seat))
+        relief = cv2.resize(partkit.premul(im), (im.shape[1] // 2, im.shape[0] // 2), interpolation=cv2.INTER_AREA)
+        showkit.shape(key, shapekit.bake(partkit.unpremul(relief), seat['chin'] if seat else lookkit.CHIN / im.shape[0]), late=late or bool(seat))
+
+def book(look, change):
+    file = os.path.join(REPO, 'src', 'show', 'looks.json'); data = json.load(open(file))
+    at = next((i for i, l in enumerate(data['looks']) if l['id'] == look), None)
+    entry = change(data['looks'][at] if at is not None else None)
+    if at is None: data['looks'].append(entry)
+    else: data['looks'][at] = entry
+    open(file, 'w').write(json.dumps(data, indent=2) + '\n')
+
+def recast(spec):
+    """True when the look wears a model other than the house model: its pictures then load after the first page."""
+    return spec.get('model', MODEL) != json.load(open(os.path.join(REPO, 'src', 'show', 'looks.json')))['model']['id']
+
+def repose(spec):
+    look = spec['id']; name = f'look_{look}'
+    if not os.path.exists(path(f'built/{name}.png')): sys.exit('build the look once before --poses')
+    base = lookkit.rd(os.path.join(WORK, 'model', spec.get('model', MODEL), 'base.png')); front = lookkit.rd(path(f'built/{name}.png'))
+    plates, flows, seats, report, entries = stances(spec, name, front, base)
+    bad = [f'{state} face lock {r["after"]} / {r["head_diff"]}' for state, r in report['fronts'].items() if not r['pass']]
+    print(json.dumps({'look': look, 'poses': report['poses'], 'failed': bad}))
+    if bad or args.dry: sys.exit(1 if bad else 0)
+    posed = lambda n: n.startswith(f'{name}_pose_')
+    for group in ('plates', 'flows', 'shapes'):
+        for n in [n for n in showkit.M[group] if posed(n)]: showkit.drop(group, n)
+    os.makedirs(path('built'), exist_ok=True)
+    for key, im in plates.items(): lookkit.wr(path(f'built/{key}.png'), im)
+    late = recast(spec); pack_plates(plates, {}, seats, late)
+    for key, a, b, reach in flows: showkit.flowpair(key, a, b, clampv=reach, late=late)
+    showkit.done(); showkit.inline(os.path.join(REPO, 'src', 'show', 'assets.js'))
+    book(look, lambda entry: {**entry, 'poses': entries})
 
 def forget(look):
     mine = lambda name: name == f'look_{look}' or name.startswith(f'look_{look}_') or name == f'mask_{look}'
@@ -221,6 +304,7 @@ def read_spec():
         if o['kind'] == 'zip' and not all(k in o['marks'] for k in ('rows', 'centre', 'teeth', 'travel')): sys.exit(f'option {o["key"]}: a zip needs marks rows, centre, teeth and travel')
     poses = spec.setdefault('poses', [])
     if len(poses) > MOST['poses'] or not all(WORD.match(p[0]) for p in poses): sys.exit(f'a look takes at most {MOST["poses"]} poses with lower case ids')
+    if spec.get('of') and not WORD.match(spec['of']): sys.exit('"of" must be the id of another look')
     return spec
 
 def check(report):
@@ -239,15 +323,17 @@ def check(report):
 
 def main():
     spec = read_spec(); look = spec['id']; name = f'look_{look}'
-    model = os.path.join(WORK, 'model', spec.get('model', 'atelier-01'))
+    if args.poses: return repose(spec)
+    model = os.path.join(WORK, 'model', spec.get('model', MODEL))
     base = lookkit.rd(os.path.join(model, 'base.png'))
     ref = turnkit.reference(os.path.join(model, 'turn_a.png'), os.path.join(model, 'turn_b.png'))
     front, locked = lookkit.lock(lookkit.rd(path('front.png')), base)
+    home = axes(turnkit.atlas(base, {a: ref[a]['im'] for a in turnkit.ANGLES}))
     report = {'fronts': {name: locked}, 'zones': {}, 'turns': {}}
     plates, sheets, masks, zones, flows, extra, heads, notes = {name: front}, {}, {}, {}, [], {}, {}, {}
-    sheets[name], views, _, report['turns'][name], heads[name] = turned('', front, ref)
+    sheets[name], views, _, report['turns'][name], heads[name] = turned('', front, ref, home)
     layered = sum(len(o['values']) - 1 for o in spec['options']) > 1
-    entry = {k: spec[k] for k in ('id', 'name', 'short', 'line', 'price')}
+    entry = {k: spec[k] for k in ('id', 'name', 'short', 'line', 'price', 'model', 'of') if k in spec}
     entry.update({'dye': spec['dye']} if spec.get('dye') else {'paper': spec['paper'], 'cards': spec['cards']}, plate=name, turn=name, options=[])
     for o in spec['options']:
         key, marks, worn = o['key'], o['marks'], {o['values'][0][0]: front}; span = []
@@ -263,7 +349,7 @@ def main():
             report['zones'][other]['rows'] = rows; ys = np.where(cover.any(1))[0]; span += [ys.min() / cover.shape[0], (ys.max() + 1) / cover.shape[0]]
             plates[other] = worn[value] = alt; part['plates'][value] = part['turns'][value] = other
             band = band_of(cover) if layered else None
-            sheets[other], _, edges, report['turns'][other], heads[other] = turned(f'{key}_{value}_', alt, ref, views, [r * turnkit.H // front.shape[0] for r in steady], band)
+            sheets[other], _, edges, report['turns'][other], heads[other] = turned(f'{key}_{value}_', alt, ref, home, views, [r * turnkit.H // front.shape[0] for r in steady], band)
             if layered:
                 zones[f'{other}_zone'] = zone_plate(cover); zones[f'{other}_turnzone'] = turn_zone(zones[f'{other}_zone'], edges)
                 extra[other] = {'zone': f'{other}_zone'}
@@ -277,11 +363,8 @@ def main():
                 motion['flows'][f'{a}>{b}'] = f'{name}_{key}_{a}_{b}'; flows.append((f'{name}_{key}_{a}_{b}', worn[a], worn[b], 0.05))
         elif o['kind'] != 'zip': motion = {'kind': motion['kind'], 'mask': f'{name}_{key}_mask', **{k: v for k, v in motion.items() if k != 'kind'}}
         entry['options'].append({**part, 'motion': motion})
-    entry['poses'] = []
-    for pose, label in spec['poses']:
-        stance = f'{name}_pose_{pose}'
-        plates[stance], report['fronts'][stance] = lookkit.lock(lookkit.rd(path(f'pose_{pose}_front.png')), base)
-        flows.append((stance, front, plates[stance], POSE_REACH)); entry['poses'].append({'id': pose, 'label': label, 'plate': stance, 'flow': stance})
+    posed, pose_flows, seats, pose_report, entry['poses'] = stances(spec, name, front, base)
+    plates.update(posed); flows += pose_flows; report['fronts'].update(pose_report['fronts']); report['poses'] = pose_report['poses']
     report['failed'] = check(report); report['entry'] = entry
     json.dump(report, open(path('report.json'), 'w'), indent=1)
     os.makedirs(path('built'), exist_ok=True)
@@ -290,21 +373,16 @@ def main():
     print(json.dumps({'look': look, 'face': locked['after'], 'turns': {k: [v['axis_drift'], v['halo']] for k, v in report['turns'].items()},
                       'zones': {k: v['rows'] for k, v in report['zones'].items()}, 'motions': [o['motion'] for o in entry['options']], 'failed': report['failed']}))
     if report['failed'] or args.dry: sys.exit(1 if report['failed'] else 0)
-    forget(look)
-    for key, im in plates.items():
-        showkit.save(key, im, extra=extra.get(key)); showkit.shape(key, shapekit.bake(small(im), lookkit.CHIN / im.shape[0]))
-    for key, m in masks.items(): showkit.save(key, mask_plate(m), size=CELL, q=90)
-    for key, z in zones.items(): showkit.save(key, z, size=CELL if key.endswith('_zone') else (z.shape[1] // 2, z.shape[0] // 2), q=90)
-    for key, sheet in sheets.items(): pack_turn(key, sheet, notes.get(key, {}))
+    forget(look); late = recast(spec)
+    pack_plates(plates, extra, seats, late)
+    for key, m in masks.items(): showkit.save(key, mask_plate(m), size=CELL, q=90, late=late)
+    for key, z in zones.items(): showkit.save(key, z, size=CELL if key.endswith('_zone') else (z.shape[1] // 2, z.shape[0] // 2), q=90, late=late)
+    for key, sheet in sheets.items(): pack_turn(key, sheet, notes.get(key, {}), late)
     box = [round(v / s, 4) for v, s in zip(turnkit.HEAD_BOX, CELL * 2)]
     for key, sheet in heads.items():
-        if sheet is not None: showkit.head(key, sheet, box)
-    for key, a, b, reach in flows: showkit.flowpair(key, a, b, clampv=reach)
+        if sheet is not None: showkit.head(key, sheet, box, late=late)
+    for key, a, b, reach in flows: showkit.flowpair(key, a, b, clampv=reach, late=late)
     showkit.done(); showkit.inline(os.path.join(REPO, 'src', 'show', 'assets.js'))
-    book = os.path.join(REPO, 'src', 'show', 'looks.json'); data = json.load(open(book))
-    at = next((i for i, l in enumerate(data['looks']) if l['id'] == look), None)
-    if at is None: data['looks'].append(entry)
-    else: data['looks'][at] = entry
-    open(book, 'w').write(json.dumps(data, indent=2) + '\n')
+    book(look, lambda _: entry)
 
 main()

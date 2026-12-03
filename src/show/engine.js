@@ -27,7 +27,8 @@ const easeOut = (t) => 1 - (1 - t) ** 3;
 const ease = (t) => t * t * (3 - 2 * t);
 const lum = (c) => c[0] * LUMA[0] + c[1] * LUMA[1] + c[2] * LUMA[2];
 
-function loadImage(url) {
+async function loadImage(source) {
+  const url = typeof source.url === "function" ? await source.url() : source.url;
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.decoding = "async";
@@ -77,7 +78,7 @@ export function createStage(canvas, hooks = {}) {
       entry.done = true;
       return entry;
     }
-    loadImage(source.url)
+    loadImage(source)
       .then((img) => {
         if (dead || store.get(key) !== entry) return;
         entry.tex = r.texture(img, { data: kind === "flow", repeat: kind === "strip" });
@@ -90,7 +91,7 @@ export function createStage(canvas, hooks = {}) {
       });
     const head = kind === "turn" && HEADS[name];
     if (head) {
-      loadImage(head.url)
+      loadImage(head)
         .then((img) => {
           if (!dead && store.get(key) === entry) entry.head = r.texture(img);
         })
@@ -98,7 +99,7 @@ export function createStage(canvas, hooks = {}) {
     }
     const shape = SHAPES[shapeName(kind, name)];
     if (shape) {
-      loadImage(shape.url)
+      loadImage(shape)
         .then((img) => {
           if (dead || store.get(key) !== entry) return;
           entry.shape = r.texture(img, { data: true });
@@ -271,7 +272,7 @@ export function createStage(canvas, hooks = {}) {
     r.bind(3, shapeA?.tex);
     r.bind(4, shapeB?.tex);
     const lit = shapeA && look.lit ? look.lit : UNLIT;
-    gl.uniform2f(u.uRelight, lit[0] * Math.min(shapeA?.gain ?? 0, shapeB?.gain ?? 0), lit[1]);
+    gl.uniform2f(u.uRelight, lit[0] * Math.min(shapeA?.gain ?? 0, shapeB?.gain ?? 0), a.chin ?? lit[1]);
     gl.uniform3fv(u.uFront, look.front ?? NO_FRONT);
     gl.uniform1f(u.uShade, look.shade ? 1 : 0);
     gl.uniform1f(u.uFlash, look.flash ?? 0);
@@ -331,9 +332,10 @@ export function createStage(canvas, hooks = {}) {
 
   function makePen(scale) {
     function corners(plate, at, crop) {
+      const [grow, pu, pv] = plate.seat ?? [1, at.pu, at.pv];
       const m = Math.max(plate.w, plate.h);
-      const W = (at.size * plate.w) / m;
-      const H = (at.size * plate.h) / m;
+      const W = (grow * at.size * plate.w) / m;
+      const H = (grow * at.size * plate.h) / m;
       const cos = Math.cos(at.rot || 0);
       const sin = Math.sin(at.rot || 0);
       const v0 = crop ? crop[0] : 0;
@@ -344,8 +346,8 @@ export function createStage(canvas, hooks = {}) {
         [0, v1],
         [1, v1],
       ].forEach(([cu, cv], i) => {
-        const lx = (cu - at.pu) * W;
-        const ly = (cv - at.pv) * H;
+        const lx = (cu - pu) * W;
+        const ly = (cv - pv) * H;
         quad[i * 4] = at.x + lx * cos - ly * sin;
         quad[i * 4 + 1] = at.y + lx * sin + ly * cos;
         quad[i * 4 + 2] = cu;

@@ -101,7 +101,7 @@ export default function PieceCard({ room, pieces, piece, state, fitting, onPiece
   return (
     <section aria-label={piece.name} className="flex flex-col bg-paper @4xl:min-h-0">
       <div className="flex flex-col gap-6 p-6 pb-4 @4xl:min-h-0 @4xl:overflow-y-auto">
-      <ToggleGroup type="single" spacing={0.5} value={piece.id} onValueChange={(next) => next && onPiece(next)} aria-label={`${room.name} in this collection`} className="-mx-1 flex-wrap">
+      <ToggleGroup type="single" spacing={0.5} value={piece.of ?? piece.id} onValueChange={(next) => next && onPiece(next)} aria-label={`${room.name} in this collection`} className="-mx-1 flex-wrap">
         {pieces.map((p) => (
           <ToggleGroupItem
             key={p.id}

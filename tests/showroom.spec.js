@@ -95,7 +95,8 @@ test("runway switches looks, options, and dye without errors", async ({ page }) 
   await expect(page.getByRole("heading", { name: "Bolt Jacket" })).toBeVisible();
   await stage(page, "advance", 2);
   await stage(page, "advance", 2);
-  await page.getByRole("radio", { name: "Off", exact: true }).click();
+  await expect(page.getByRole("radio", { name: "Full", exact: true })).toBeChecked();
+  await page.getByRole("radio", { name: "Cropped", exact: true }).click();
   await stage(page, "advance", 1);
   await stage(page, "advance", 2);
   await page.getByRole("radio", { name: "Trench", exact: true }).click();
@@ -148,6 +149,48 @@ test("she strikes a pose, and a part change stands her up again", async ({ page 
   await expect(page.getByRole("radio", { name: "Full", exact: true })).toBeChecked();
   await expect.poll(async () => (await stage(page, "advance", 0.5), (await stage(page, "info")).pose), { timeout: 15_000 }).toBe("walk");
   expect(await missingAfter(page, 1)).toEqual([]);
+  expect(problems).toEqual([]);
+});
+
+const poseAfter = async (page, seconds) => (await stage(page, "advance", seconds), (await stage(page, "info")).pose);
+
+test("a wide pose cuts in under the flash and stands up again", async ({ page }) => {
+  const problems = watch(page);
+  await openRunway(page);
+  await page.getByRole("radio", { name: "Power", exact: true }).click();
+  await expect.poll(() => poseAfter(page, 0.5), { timeout: 20_000 }).toBe("power");
+  await page.getByRole("radio", { name: "Flamingo", exact: true }).click();
+  await expect.poll(() => poseAfter(page, 0.5), { timeout: 15_000 }).toBe("flamingo");
+  await page.getByRole("radio", { name: "Off", exact: true }).click();
+  await expect(page.getByRole("radio", { name: "Stand", exact: true })).toBeChecked();
+  await expect.poll(() => poseAfter(page, 0.5), { timeout: 15_000 }).toBe("stand");
+  expect(await missingAfter(page, 1)).toEqual([]);
+  expect(problems).toEqual([]);
+});
+
+test("a second model wears the look, keeps the options, and hands it back", async ({ page }) => {
+  const problems = watch(page);
+  await openRunway(page);
+  await page.getByRole("radio", { name: "Bolt", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Bolt Jacket" })).toBeVisible();
+  await stage(page, "advance", 4);
+  await page.getByRole("radio", { name: "Cropped", exact: true }).click();
+  await stage(page, "advance", 3);
+  await page.getByRole("radio", { name: "Mila", exact: true }).click();
+  await expect(page.getByRole("radio", { name: "Mila", exact: true })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Cropped", exact: true })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Bolt", exact: true })).toBeChecked();
+  await expect.poll(async () => (await stage(page, "advance", 1), (await stage(page, "info")).actors), { timeout: 30_000 }).toEqual([["bolt2", "live", expect.any(Number)]]);
+  await page.getByRole("radio", { name: "Point", exact: true }).click();
+  await expect.poll(() => poseAfter(page, 0.5), { timeout: 20_000 }).toBe("point");
+  await page.getByRole("radio", { name: "Lara", exact: true }).click();
+  await expect(page.getByRole("radio", { name: "Stand", exact: true })).toBeChecked();
+  await expect.poll(async () => (await stage(page, "advance", 1), (await stage(page, "info")).actors), { timeout: 30_000 }).toEqual([["bolt", "live", expect.any(Number)]]);
+  expect((await stage(page, "info")).pose).toBe("stand");
+  await page.getByRole("radio", { name: "Strata", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Strata Knit" })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Mila", exact: true })).toHaveCount(0);
+  expect(await missingAfter(page, 2)).toEqual([]);
   expect(problems).toEqual([]);
 });
 

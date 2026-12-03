@@ -2,7 +2,7 @@
 packed/ (web-ready plates, strips, flow maps), manifest.json (measurements the rigs read).
 
   python showkit.py unpack <assets.js>   rebuild packed/ and manifest.json from an existing assets.js
-  python showkit.py inline <assets.js>   write assets.js from packed/ and manifest.json
+  python showkit.py inline <assets.js>   write assets.js (and assets.late.js beside it) from packed/ and manifest.json
 
 Everything else is used from a short build script:  from showkit import *  ...  done()
 """
@@ -13,6 +13,7 @@ from PIL import Image
 RAW, OUT, MAN = 'raw', 'packed', 'manifest.json'
 GROUPS = ('plates', 'flows', 'strips', 'flaps', 'rings', 'turns', 'shapes', 'heads')
 M = {g: {} for g in GROUPS}
+LATE = {False: {}, True: {'late': True}}
 if os.path.exists(MAN):
     M.update(json.load(open(MAN)))
 os.makedirs(OUT, exist_ok=True)
@@ -44,13 +45,13 @@ def refs(im):
     if mm.sum() > 200: out['refM'] = [round(float(x), 4) for x in np.median(s2l(im[..., :3][mm]), axis=0)]
     return out
 
-def save(name, im, size=None, q=86, group='plates', extra=None):
+def save(name, im, size=None, q=86, group='plates', extra=None, late=False):
     pil = Image.fromarray((np.clip(im, 0, 1) * 255 + 0.5).astype(np.uint8), 'RGBA')
     if size: pil = pil.resize(size, Image.LANCZOS)
     pil.save(f'{OUT}/{name}.webp', 'WEBP', quality=q, method=6, exact=True)
     arr = np.asarray(pil).astype(np.float32) / 255
     x0, y0, x1, y1 = bbox(arr[..., 3]); W, H = pil.size
-    M[group][name] = {'w': W, 'h': H, 'box': [round(x0 / W, 4), round(y0 / H, 4), round(x1 / W, 4), round(y1 / H, 4)], **refs(arr), **(extra or {})}
+    M[group][name] = {'w': W, 'h': H, 'box': [round(x0 / W, 4), round(y0 / H, 4), round(x1 / W, 4), round(y1 / H, 4)], **refs(arr), **(extra or {}), **LATE[late]}
 
 def crop_save(name, im, long_side=512):
     """Tight crop for small hanging parts (charms, drops, pearls)."""
@@ -102,7 +103,7 @@ def _sdf(alpha, N=256, rng=0.06):
     a = (cv2.resize(alpha, (1024, 1024), interpolation=cv2.INTER_AREA) > 0.5).astype(np.uint8)
     sd = (cv2.distanceTransform(a, cv2.DIST_L2, 5) - cv2.distanceTransform(1 - a, cv2.DIST_L2, 5)) / 1024.0
     return np.clip(cv2.resize(sd, (N, N), interpolation=cv2.INTER_AREA) / (2 * rng) + 0.5, 0, 1)
-def flowpair(name, A, B, clampv=0.08, N=256):
+def flowpair(name, A, B, clampv=0.08, N=256, late=False):
     """Writes packed/flow_<name>.png, 2N x N: left half flow A->B, right half B->A in RG (value/amp + 0.5),
     B = signed distance of each silhouette (range +-0.06). The shader warps both plates toward each other and
     uses the blended distance field for the edge, so the outline stays crisp instead of ghosting.
@@ -113,7 +114,7 @@ def flowpair(name, A, B, clampv=0.08, N=256):
     img = np.zeros((N, 2 * N, 3), np.float32); img[:, :N, :2] = enc(fab); img[:, N:, :2] = enc(fba)
     img[:, :N, 2] = _sdf(A[..., 3]); img[:, N:, 2] = _sdf(B[..., 3])
     Image.fromarray((img * 255 + 0.5).astype(np.uint8), 'RGB').save(f'{OUT}/flow_{name}.png', optimize=True)
-    M['flows'][name] = {'amp': round(amp, 5)}; print(f'flow {name}: amp {amp:.3f}')
+    M['flows'][name] = {'amp': round(amp, 5), **LATE[late]}; print(f'flow {name}: amp {amp:.3f}')
 def morph_sheet(A, B, name, path, steps=(0.25, 0.5, 0.75)):
     """Preview of the mid frames; look at it before wiring the option. Ghost edges or torn details mean the pair
     needs better alignment, a lower clamp, or a different rig."""
@@ -216,16 +217,16 @@ def grid_sheet(names, path, cell=512, step=0.1):
         cv2.putText(t, n, (6, cell - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 1); tiles.append(t)
     Image.fromarray(np.concatenate(tiles, 1)).save(path, quality=85)
 
-def shape(name, rgb, size=None, q=88):
+def shape(name, rgb, size=None, q=88, late=False):
     """Stores a relief picture (see shapekit.bake) for the plate or turn sheet of the same name."""
     pil = Image.fromarray(rgb, 'RGB')
     if size: pil = pil.resize(size, Image.LANCZOS)
-    pil.save(f'{OUT}/shape_{name}.webp', 'WEBP', quality=q, method=6); M['shapes'][name] = {'w': pil.size[0], 'h': pil.size[1]}
+    pil.save(f'{OUT}/shape_{name}.webp', 'WEBP', quality=q, method=6); M['shapes'][name] = {'w': pil.size[0], 'h': pil.size[1], **LATE[late]}
 
-def head(name, sheet, box, q=90):
+def head(name, sheet, box, q=90, late=False):
     """Stores the enlarged head boxes of a turn sheet; box is where they sit in a cell, as fractions."""
     Image.fromarray((np.clip(sheet, 0, 1) * 255 + 0.5).astype(np.uint8), 'RGBA').save(f'{OUT}/head_{name}.webp', 'WEBP', quality=q, method=6, exact=True)
-    M['heads'][name] = {'box': box}
+    M['heads'][name] = {'box': box, **LATE[late]}
 
 def drop(group, name):
     """Forgets one packed picture and deletes its file."""
@@ -237,41 +238,45 @@ def drop(group, name):
 
 def _uri(f):
     return ('data:image/webp;base64,' if f.endswith('.webp') else 'data:image/png;base64,') + base64.b64encode(open(f'{OUT}/{f}', 'rb').read()).decode()
+PICTURES = (('plates', '', 'webp'), ('flows', 'flow_', 'png'), ('turns', 'turn_', 'webp'), ('shapes', 'shape_', 'webp'), ('heads', 'head_', 'webp'))
+FIELDS = {'plates': ('w', 'h', 'box', 'refP', 'refM', 'squash', 'zone', 'seat', 'chin'), 'flows': ('amp',), 'turns': ('w', 'h', 'cols', 'rows', 'zone', 'collar'),
+          'shapes': ('w', 'h'), 'heads': ('box',)}
 def inline(dst):
-    L = ['// Generated: every picture is carried inline so the canvas can read its pixels.', '', 'export const PLATES = {']
-    for k, p in M['plates'].items():
-        e = [f'w: {p["w"]}', f'h: {p["h"]}', f'box: {json.dumps(p["box"])}'] + [f'{x}: {json.dumps(p[x])}' for x in ('refP', 'refM', 'squash', 'zone') if x in p]
-        L.append(f'  {k}: {{ {", ".join(e)}, url: "{_uri(k + ".webp")}" }},')
-    L += ['};', '', 'export const FLOWS = {']
-    for k, p in M['flows'].items(): L.append(f'  {k}: {{ amp: {p["amp"]}, url: "{_uri("flow_" + k + ".png")}" }},')
-    L += ['};', '', 'export const STRIPS = {']
+    """Writes assets.js and, beside it, assets.late.js: the pictures marked late, which the page fetches after it shows."""
+    later = {g.upper(): {} for g, _, _ in PICTURES}
+    def entry(group, prefix, ext, k, p):
+        e = ', '.join(f'{x}: {json.dumps(p[x])}' for x in FIELDS[group] if x in p)
+        if not p.get('late'): return f'  {k}: {{ {e}, url: "{_uri(f"{prefix}{k}.{ext}")}" }},'
+        later[group.upper()][k] = _uri(f'{prefix}{k}.{ext}'); return f'  {k}: {{ {e}, url: late("{group.upper()}", "{k}") }},'
+    L = ['// Generated: every picture is carried inline so the canvas can read its pixels.', '',
+         'let later;', 'const warm = () => (later ??= import("./assets.late"));', 'const late = (group, name) => () => warm().then((urls) => urls[group][name]);']
+    for group, prefix, ext in PICTURES[:2]:
+        L += ['', f'export const {group.upper()} = {{'] + [entry(group, prefix, ext, k, p) for k, p in M[group].items()] + ['};']
+    L += ['', 'export const STRIPS = {']
     for k, p in M['strips'].items():
         e = [f'tile: {p["tile"]}', f'band: {p["band"]}'] + [f'{x}: {json.dumps(p[x])}' for x in ('refP', 'refM') if x in p]
         L.append(f'  {k.replace("strip_", "")}: {{ {", ".join(e)}, url: "{_uri(k + ".webp")}" }},')
-    L += ['};', '', 'export const TURNS = {']
-    for k, p in M['turns'].items():
-        more = ''.join(f', {x}: {json.dumps(p[x])}' for x in ('zone', 'collar') if x in p)
-        L.append(f'  {k}: {{ w: {p["w"]}, h: {p["h"]}, cols: {p["cols"]}, rows: {p["rows"]}{more}, url: "{_uri("turn_" + k + ".webp")}" }},')
-    L += ['};', '', 'export const SHAPES = {']
-    for k, p in M['shapes'].items(): L.append(f'  {k}: {{ w: {p["w"]}, h: {p["h"]}, url: "{_uri("shape_" + k + ".webp")}" }},')
-    L += ['};', '', 'export const HEADS = {']
-    for k, p in M['heads'].items(): L.append(f'  {k}: {{ box: {json.dumps(p["box"])}, url: "{_uri("head_" + k + ".webp")}" }},')
-    L += ['};', '', 'export const FLAPS = ' + json.dumps(M['flaps']) + ';', 'export const RINGS = ' + json.dumps(M['rings']) + ';']
-    open(dst, 'w').write('\n'.join(L) + '\n'); print('assets.js', round(os.path.getsize(dst) / 1e6, 2), 'MB')
+    L += ['};']
+    for group, prefix, ext in PICTURES[2:]:
+        L += ['', f'export const {group.upper()} = {{'] + [entry(group, prefix, ext, k, p) for k, p in M[group].items()] + ['};']
+    L += ['', 'export const FLAPS = ' + json.dumps(M['flaps']) + ';', 'export const RINGS = ' + json.dumps(M['rings']) + ';']
+    open(dst, 'w').write('\n'.join(L) + '\n')
+    side = dst[:-3] + '.late.js'
+    open(side, 'w').write('// Generated: the pictures the page fetches after it shows.\n\n' + '\n\n'.join(
+        f'export const {group} = {{\n' + '\n'.join(f'  {k}: "{url}",' for k, url in urls.items()) + '\n};' for group, urls in later.items()) + '\n')
+    print('assets.js', round(os.path.getsize(dst) / 1e6, 2), 'MB, assets.late.js', round(os.path.getsize(side) / 1e6, 2), 'MB')
 def unpack(src):
-    txt = open(src).read(); block = lambda n: re.search(r'export const ' + n + r' = \{\n(.*?)\n\};', txt, re.S).group(1)
-    line = re.compile(r'^\s*(\w+): \{ (.*), url: "data:image/(\w+);base64,([^"]+)" \},$', re.M)
+    txt = open(src).read(); side = src[:-3] + '.late.js'; held = open(side).read() if os.path.exists(side) else ''
+    block = lambda n, t=txt: re.search(r'export const ' + n + r' = \{\n(.*?)\n\};', t, re.S).group(1)
+    line = re.compile(r'^\s*(\w+): \{ (.*), url: (?:"data:image/\w+;base64,([^"]+)"|late\("\w+", "\w+"\)) \},$', re.M)
     def fields(s): return json.loads('{' + re.sub(r'(\w+):', r'"\1":', s) + '}')
-    for k, f, ext, b64 in line.findall(block('PLATES')):
-        open(f'{OUT}/{k}.webp', 'wb').write(base64.b64decode(b64)); M['plates'][k] = fields(f)
-    for k, f, ext, b64 in line.findall(block('FLOWS')):
-        open(f'{OUT}/flow_{k}.png', 'wb').write(base64.b64decode(b64)); M['flows'][k] = fields(f)
-    for k, f, ext, b64 in line.findall(block('STRIPS')):
-        open(f'{OUT}/strip_{k}.webp', 'wb').write(base64.b64decode(b64)); im = Image.open(f'{OUT}/strip_{k}.webp'); M['strips']['strip_' + k] = {'w': im.size[0], 'h': im.size[1], **fields(f)}
-    for group in ('turns', 'shapes', 'heads'):
+    for group, prefix, ext in PICTURES:
         if f'export const {group.upper()}' not in txt: continue
-        for k, f, ext, b64 in line.findall(block(group.upper())):
-            open(f'{OUT}/{group[:-1]}_{k}.webp', 'wb').write(base64.b64decode(b64)); M[group][k] = fields(f)
+        late = dict(re.findall(r'^\s*(\w+): "data:image/\w+;base64,([^"]+)",$', block(group.upper(), held), re.M)) if held else {}
+        for k, f, b64 in line.findall(block(group.upper())):
+            open(f'{OUT}/{prefix}{k}.{ext}', 'wb').write(base64.b64decode(b64 or late[k])); M[group][k] = {**fields(f), **LATE[not b64]}
+    for k, f, b64 in line.findall(block('STRIPS')):
+        open(f'{OUT}/strip_{k}.webp', 'wb').write(base64.b64decode(b64)); im = Image.open(f'{OUT}/strip_{k}.webp'); M['strips']['strip_' + k] = {'w': im.size[0], 'h': im.size[1], **fields(f)}
     M['flaps'] = json.loads(re.search(r'export const FLAPS = (.*);', txt).group(1)); M['rings'] = json.loads(re.search(r'export const RINGS = (.*);', txt).group(1))
     done(); print({g: len(M[g]) for g in GROUPS})
 

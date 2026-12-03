@@ -25,6 +25,9 @@ I created Studio Showroom to showcase any product in a beautiful way, instead of
 
 One model stands on the set in nine looks. She turns through eight views, changes looks with a single turn, strikes Walk, Hip and Editorial poses, and every option moves the garment itself: hems rise, jackets come off, zips close.
 
+- **Wild poses.** Eyelet, Bolt, Gulp and Bubble add poses that reach past the frame, such as Power, Victory, Claws and Kick. They cut in under a camera flash.
+- **A second model.** The same four looks have a **Model** choice. Mila wears the look with the same options and the wild poses; her pictures load after the page shows.
+
 - **Same face in every view.** Each turned view carries a sharp close-up head locked to her front face, so she never blurs or drifts while turning.
 - **New looks from a designer's photos.** On the local dev and preview servers, **New look** opens a brief page that takes front, back, left and right photos and up to five options. The look waits in the room as "in fitting" until `tools/buildlook.py` builds it. The live site is read only.
 

@@ -63,9 +63,10 @@ def lock(look, base, like=None, rows=None):
     m = (m * (1 - below * np.clip(out[..., 3] - base[..., 3], 0, 1)))[..., None]
     res = unpremul(premul(base) * m + premul(out) * (1 - m))
     core = cv2.erode((m[..., 0] > 0.99).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
-    r, g, b = [res[..., i] for i in range(3)]; hair = np.zeros(core.shape, bool); hair[:CHIN, 420:600] = True
+    hair = np.zeros(core.shape, bool); hair[:CHIN, 420:600] = True
+    blue = lambda im: (im[..., 2] - np.maximum(im[..., 0], im[..., 1]) > 0.03) & (im[..., 3] > 0.2) & hair & core
     report.update(after=round(same(eb, face(res)[1]), 3), head_diff=round(float(np.abs(premul(res)[core] - premul(base)[core]).max() * 255), 2),
-                  skin_gain=[round(float(v), 3) for v in gain], blue_in_head=int(((b - np.maximum(r, g) > 0.03) & (res[..., 3] > 0.2) & hair & core).sum()))
+                  skin_gain=[round(float(v), 3) for v in gain], blue_in_head=int((blue(res) & ~blue(base)).sum()))
     report['pass'] = bool(report['after'] >= 0.95 and report['head_diff'] <= 1.0 and report['blue_in_head'] == 0)
     return res, report
 

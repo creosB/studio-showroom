@@ -94,14 +94,21 @@ const toteHeights = {
 const RUNWAY_SIZE = 0.94;
 const POSE = "pose";
 const STAND = "stand";
+const MODEL = "model";
+const HOUSE = RUNWAY.model.id;
+const wearerOf = (look) => look.model ?? HOUSE;
+const troupeOf = (look) => RUNWAY.looks.filter((other) => (other.of ?? other.id) === (look.of ?? look.id));
 const fabric = (fallback) => swatches("colour", "Colour", FABRIC, Object.keys(FABRIC), fallback);
 
 function lookPiece(look) {
-  const base = { room: "runway", depth: 0.1, id: look.id, name: look.name, short: look.short, line: look.line, price: look.price };
+  const troupe = troupeOf(look);
+  const casts = Object.fromEntries(troupe.map((other) => [wearerOf(other), other.id]));
+  const base = { room: "runway", depth: 0.1, id: look.id, of: look.of, casts, name: look.name, short: look.short, line: look.line, price: look.price };
   const cut = look.options.map((o) => choices(o.key, o.label, o.values[0][0], o.values));
   const stances = look.poses ?? [];
   const pose = choices(POSE, "Pose", STAND, [[STAND, "Stand"], ...stances.map((p) => [p.id, p.label])], cut.length ? "Shown as shot" : undefined);
-  const options = stances.length ? [...cut, pose] : cut;
+  const model = choices(MODEL, "Model", wearerOf(look), troupe.map((other) => [wearerOf(other), RUNWAY.cast?.[wearerOf(other)] ?? wearerOf(other)]));
+  const options = [...cut, ...(troupe.length > 1 ? [model] : []), ...(stances.length ? [pose] : [])];
   const parts = look.options.map((o) => ({ key: o.key, from: o.values[0][0], to: o.values[1][0], plates: o.plates, turns: o.turns, motion: o.motion }));
   const poses = Object.fromEntries(stances.map((p) => [p.id, { plate: p.plate, flow: p.flow }]));
   const rig = { type: "runway", id: look.id, size: RUNWAY_SIZE, plate: look.plate, turn: look.turn, parts, poses };
@@ -387,7 +394,7 @@ export const PIECES = [
 
 export const pieceById = Object.fromEntries(PIECES.map((p) => [p.id, p]));
 export const roomById = Object.fromEntries(ROOMS.map((r) => [r.id, r]));
-export const piecesIn = (roomId) => PIECES.filter((p) => p.room === roomId);
+export const piecesIn = (roomId) => PIECES.filter((p) => p.room === roomId && !p.of);
 
 export const defaultsOf = (piece) => Object.fromEntries(piece.options.map((o) => [o.key, o.fallback]));
 
@@ -435,6 +442,15 @@ export function chosen(piece, state, key, value) {
   else if (parts.some((part) => part.key === key && value !== part.from)) next[POSE] = STAND;
   return next;
 }
+
+export function picked(piece, state, key, value) {
+  const cast = key === MODEL ? pieceById[piece.casts[value]] : piece;
+  if (cast === piece) return { id: piece.id, state: chosen(piece, state, key, value) };
+  const kept = (o) => (o.key !== MODEL && o.key !== POSE && o.values.some((v) => v.id === state[o.key]) ? state[o.key] : o.fallback);
+  return { id: cast.id, state: Object.fromEntries(cast.options.map((o) => [o.key, kept(o)])) };
+}
+
+export const castAs = (pieceId, model) => pieceById[pieceId].casts?.[model] ?? pieceId;
 
 export function toneOf(piece, state) {
   if (piece.paper) return toneFrom(piece);

@@ -6,7 +6,7 @@ import PieceCard from "./PieceCard";
 import RoomNav from "./RoomNav";
 import Stage from "./Stage";
 import Wordmark from "./Wordmark";
-import { PIECES, chosen, defaultsOf, pieceById, piecesIn, roomById, toneOf } from "./show/catalog";
+import { PIECES, castAs, defaultsOf, picked, pieceById, piecesIn, roomById, toneOf } from "./show/catalog";
 
 const START = "tote";
 
@@ -119,7 +119,11 @@ export default function App() {
     setPieceId(id);
   };
   const openRoom = (roomId) => openPiece(lastIn[roomId] || piecesIn(roomId)[0].id);
-  const choose = (key, value) => setChoices((all) => ({ ...all, [pieceId]: chosen(piece, all[pieceId], key, value) }));
+  const choose = (key, value) => {
+    const next = picked(piece, state, key, value);
+    setChoices((all) => ({ ...all, [next.id]: next.state }));
+    if (next.id !== pieceId) openPiece(next.id);
+  };
 
   return (
     <div
@@ -166,7 +170,7 @@ export default function App() {
           <div className="bg-paper px-5 pt-5 @4xl:hidden">
             <RoomNav roomId={room.id} onRoom={openRoom} className="flex-wrap" />
           </div>
-          <PieceCard room={room} pieces={siblings} piece={piece} state={state} fitting={room.turns ? inbox : null} onPiece={openPiece} onChoose={choose} onAdd={() => setBag((n) => n + 1)} />
+          <PieceCard room={room} pieces={siblings} piece={piece} state={state} fitting={room.turns ? inbox : null} onPiece={(id) => openPiece(castAs(id, state.model))} onChoose={choose} onAdd={() => setBag((n) => n + 1)} />
         </div>
       </div>
     </div>

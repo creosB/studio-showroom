@@ -739,7 +739,7 @@ const SMEAR = { from: 0.8, gain: 0.04, most: 0.04 };
 const UNSETTLE = 0.3;
 const MORPH_SPREAD = 1.1;
 const UPRIGHT = "stand";
-const POSE = { dur: 1.5, flash: 0.3, pop: 0.2 };
+const POSE = { dur: 1.5, flash: 0.3, pop: 0.2, cut: { dur: 0.55, flash: 0.8 } };
 const LIT = [1, FIGURE.chin];
 const HEAD_CUT = FIGURE.chin + 0.02;
 const CHIPS = 36;
@@ -818,6 +818,7 @@ class Outfit {
   }
   update(dt) {
     this.follow();
+    if (this.pose.moving) this.pose.dur = this.carry(this.pose.a, this.pose.b) ? POSE.dur : POSE.cut.dur;
     if (this.posable) this.pose.update(dt);
     for (const { part, blend: s, swing } of this.parts) {
       s.update(dt);
@@ -843,14 +844,17 @@ class Outfit {
   front() {
     return this.stance(this.pose.moving && this.pose.t > 0.5 ? this.pose.b : this.pose.a);
   }
+  carry(a, b) {
+    return a === UPRIGHT ? this.c.poses[b].flow : b === UPRIGHT ? this.c.poses[a].flow : null;
+  }
   strike(pen, at, dressed) {
     const { a, b, t } = this.pose;
-    const flow = a === UPRIGHT ? this.c.poses[b].flow : b === UPRIGHT ? this.c.poses[a].flow : null;
+    const flow = this.carry(a, b);
     this.posable = pen.has(this.stance(b)) && (!flow || pen.hasFlow(flow));
-    this.flash = POSE.flash * Math.exp(-(((t - 0.5) / POSE.pop) ** 2)) * smooth(0, 0.12, Math.min(t, 1 - t));
+    this.flash = (flow ? POSE.flash : POSE.cut.flash) * Math.exp(-(((t - 0.5) / POSE.pop) ** 2)) * smooth(0, 0.12, Math.min(t, 1 - t));
     const look = { ...dressed, flash: this.flash };
     if (flow) return pen.morph(this.stance(a), this.stance(b), flow, a !== UPRIGHT, ease(t), at, look);
-    return pen.blend({ plate: this.stance(a) }, { plate: this.stance(b) }, t, at, look);
+    return pen.view({ plate: this.stance(t < 0.5 ? a : b) }, at, look);
   }
   sheet() {
     return this.named("turns", this.c.turn, (p) => this.worn(p));

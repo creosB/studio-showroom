@@ -6,6 +6,10 @@
     "tall": 0.9857,
     "chin": 0.134
   },
+  "cast": {
+    "atelier-01": "Lara",
+    "atelier-02": "Mila"
+  },
   "looks": [
     {
       "id": "eyelet",
@@ -102,6 +106,18 @@
           "label": "Editorial",
           "plate": "look_eyelet_pose_edit",
           "flow": "look_eyelet_pose_edit"
+        },
+        {
+          "id": "power",
+          "label": "Power",
+          "plate": "look_eyelet_pose_power",
+          "flow": null
+        },
+        {
+          "id": "flamingo",
+          "label": "Flamingo",
+          "plate": "look_eyelet_pose_flamingo",
+          "flow": null
         }
       ]
     },
@@ -125,31 +141,30 @@
       "turn": "look_bolt",
       "options": [
         {
-          "key": "jacket",
-          "label": "Jacket",
+          "key": "legs",
+          "label": "Trousers",
           "values": [
             [
-              "on",
-              "On"
+              "full",
+              "Full"
             ],
             [
-              "off",
-              "Off"
+              "crop",
+              "Cropped"
             ]
           ],
           "plates": {
-            "off": "look_bolt_jacket_off"
+            "crop": "look_bolt_legs_crop"
           },
           "turns": {
-            "off": "look_bolt_jacket_off"
+            "crop": "look_bolt_legs_crop"
           },
           "motion": {
-            "kind": "doors",
-            "mask": "look_bolt_jacket_mask",
-            "centre": 0.5005,
-            "half": 0.228,
-            "pivot": 0.31,
-            "depth": 0.22
+            "kind": "hem",
+            "mask": "look_bolt_legs_mask",
+            "top": 0.626,
+            "long": 0.9622,
+            "short": 0.8027
           }
         }
       ],
@@ -171,6 +186,18 @@
           "label": "Editorial",
           "plate": "look_bolt_pose_edit",
           "flow": "look_bolt_pose_edit"
+        },
+        {
+          "id": "point",
+          "label": "Point",
+          "plate": "look_bolt_pose_point",
+          "flow": null
+        },
+        {
+          "id": "victory",
+          "label": "Victory",
+          "plate": "look_bolt_pose_victory",
+          "flow": null
         }
       ]
     },
@@ -315,6 +342,18 @@
           "label": "Editorial",
           "plate": "look_gulp_pose_edit",
           "flow": "look_gulp_pose_edit"
+        },
+        {
+          "id": "claws",
+          "label": "Claws",
+          "plate": "look_gulp_pose_claws",
+          "flow": null
+        },
+        {
+          "id": "star",
+          "label": "Star",
+          "plate": "look_gulp_pose_star",
+          "flow": null
         }
       ]
     },
@@ -414,6 +453,30 @@
           "label": "Editorial",
           "plate": "look_bubble_pose_edit",
           "flow": "look_bubble_pose_edit"
+        },
+        {
+          "id": "curtsy",
+          "label": "Curtsy",
+          "plate": "look_bubble_pose_curtsy",
+          "flow": null
+        },
+        {
+          "id": "victory",
+          "label": "Victory",
+          "plate": "look_bubble_pose_victory",
+          "flow": null
+        },
+        {
+          "id": "kick",
+          "label": "Kick",
+          "plate": "look_bubble_pose_kick",
+          "flow": null
+        },
+        {
+          "id": "doll",
+          "label": "Doll",
+          "plate": "look_bubble_pose_doll",
+          "flow": null
         }
       ]
     },
@@ -516,6 +579,275 @@
           "label": "Editorial",
           "plate": "look_peony_pose_edit",
           "flow": "look_peony_pose_edit"
+        }
+      ]
+    },
+    {
+      "id": "bolt2",
+      "name": "Bolt Jacket",
+      "short": "Bolt",
+      "line": "Sunflower leather with a red lightning lapel.",
+      "price": 940,
+      "model": "atelier-02",
+      "of": "bolt",
+      "paper": [
+        0.9,
+        0.04,
+        92
+      ],
+      "cards": [
+        "#f0b40c",
+        "#d6221c",
+        "#a8a9ad"
+      ],
+      "plate": "look_bolt2",
+      "turn": "look_bolt2",
+      "options": [
+        {
+          "key": "legs",
+          "label": "Trousers",
+          "values": [
+            [
+              "full",
+              "Full"
+            ],
+            [
+              "crop",
+              "Cropped"
+            ]
+          ],
+          "plates": {
+            "crop": "look_bolt2_legs_crop"
+          },
+          "turns": {
+            "crop": "look_bolt2_legs_crop"
+          },
+          "motion": {
+            "kind": "hem",
+            "mask": "look_bolt2_legs_mask",
+            "top": 0.589,
+            "long": 0.9622,
+            "short": 0.7695
+          }
+        }
+      ],
+      "poses": [
+        {
+          "id": "point",
+          "label": "Point",
+          "plate": "look_bolt2_pose_point",
+          "flow": null
+        },
+        {
+          "id": "victory",
+          "label": "Victory",
+          "plate": "look_bolt2_pose_victory",
+          "flow": null
+        }
+      ]
+    },
+    {
+      "id": "eyelet2",
+      "name": "Eyelet Suit",
+      "short": "Eyelet",
+      "line": "Quilted grey leather, steel eyelets and a few stray patches.",
+      "price": 1280,
+      "model": "atelier-02",
+      "of": "eyelet",
+      "paper": [
+        0.885,
+        0.012,
+        250
+      ],
+      "cards": [
+        "#8d9091",
+        "#d3262a",
+        "#e6a81e"
+      ],
+      "plate": "look_eyelet2",
+      "turn": "look_eyelet2",
+      "options": [
+        {
+          "key": "legs",
+          "label": "Trousers",
+          "values": [
+            [
+              "full",
+              "Full"
+            ],
+            [
+              "crop",
+              "Cropped"
+            ]
+          ],
+          "plates": {
+            "crop": "look_eyelet2_legs_crop"
+          },
+          "turns": {
+            "crop": "look_eyelet2_legs_crop"
+          },
+          "motion": {
+            "kind": "hem",
+            "mask": "look_eyelet2_legs_mask",
+            "top": 0.6,
+            "long": 0.9538,
+            "short": 0.7793
+          }
+        },
+        {
+          "key": "jacket",
+          "label": "Jacket",
+          "values": [
+            [
+              "on",
+              "On"
+            ],
+            [
+              "off",
+              "Off"
+            ]
+          ],
+          "plates": {
+            "off": "look_eyelet2_jacket_off"
+          },
+          "turns": {
+            "off": "look_eyelet2_jacket_off"
+          },
+          "motion": {
+            "kind": "morph",
+            "rows": [
+              0.122,
+              0.57
+            ],
+            "flows": {
+              "on>off": "look_eyelet2_jacket_on_off"
+            }
+          }
+        }
+      ],
+      "poses": [
+        {
+          "id": "power",
+          "label": "Power",
+          "plate": "look_eyelet2_pose_power",
+          "flow": null
+        },
+        {
+          "id": "flamingo",
+          "label": "Flamingo",
+          "plate": "look_eyelet2_pose_flamingo",
+          "flow": null
+        }
+      ]
+    },
+    {
+      "id": "gulp2",
+      "name": "Gulp Bomber",
+      "short": "Gulp",
+      "line": "A bomber that stares back, teeth and all.",
+      "price": 760,
+      "model": "atelier-02",
+      "of": "gulp",
+      "paper": [
+        0.89,
+        0.035,
+        125
+      ],
+      "cards": [
+        "#5b632f",
+        "#16a8b6",
+        "#c8292e"
+      ],
+      "plate": "look_gulp2",
+      "turn": "look_gulp2",
+      "options": [
+        {
+          "key": "zip",
+          "label": "Zip",
+          "values": [
+            [
+              "open",
+              "Open"
+            ],
+            [
+              "shut",
+              "Zipped"
+            ]
+          ],
+          "plates": {
+            "shut": "look_gulp2_zip_shut"
+          },
+          "turns": {
+            "shut": "look_gulp2_zip_shut"
+          },
+          "motion": {
+            "kind": "zip",
+            "centre": 0.502,
+            "gap": 0.045,
+            "reach": 0.16,
+            "notch": 0.07,
+            "teeth": [
+              0.15,
+              0.41
+            ],
+            "travel": [
+              0.512,
+              0.112
+            ]
+          }
+        }
+      ],
+      "poses": [
+        {
+          "id": "claws",
+          "label": "Claws",
+          "plate": "look_gulp2_pose_claws",
+          "flow": null
+        },
+        {
+          "id": "star",
+          "label": "Star",
+          "plate": "look_gulp2_pose_star",
+          "flow": null
+        }
+      ]
+    },
+    {
+      "id": "bubble2",
+      "name": "Bubble Dress",
+      "short": "Bubble",
+      "line": "Taffeta that holds its own air, sleeve to hem.",
+      "price": 690,
+      "model": "atelier-02",
+      "of": "bubble",
+      "dye": "cobalt",
+      "plate": "look_bubble2",
+      "turn": "look_bubble2",
+      "options": [],
+      "poses": [
+        {
+          "id": "curtsy",
+          "label": "Curtsy",
+          "plate": "look_bubble2_pose_curtsy",
+          "flow": null
+        },
+        {
+          "id": "victory",
+          "label": "Victory",
+          "plate": "look_bubble2_pose_victory",
+          "flow": null
+        },
+        {
+          "id": "kick",
+          "label": "Kick",
+          "plate": "look_bubble2_pose_kick",
+          "flow": null
+        },
+        {
+          "id": "doll",
+          "label": "Doll",
+          "plate": "look_bubble2_pose_doll",
+          "flow": null
         }
       ]
     }

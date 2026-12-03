@@ -2,7 +2,7 @@
 
 An interactive product showroom where every piece is a flat picture and every option moves its own part.
 
-I created Studio Showroom to showcase any product in a beautiful way, instead of relying on text and static images. The demo shop, **Halo & Hinge**, sells bags, wallets, necklaces, rings, bracelets and earrings.
+I created Studio Showroom to showcase any product in a beautiful way, instead of relying on text and static images. The demo shop, **Halo & Hinge**, sells bags, wallets, necklaces, rings, bracelets and earrings, and its **Runway** room dresses one model in nine looks.
 
 **[Try it live](https://studio-showroom.pages.dev)**
 
@@ -20,6 +20,13 @@ I created Studio Showroom to showcase any product in a beautiful way, instead of
 | Desktop | Phone |
 | --- | --- |
 | ![Desktop layout](docs/media/desktop.jpg) | ![Phone layout](docs/media/phone.jpg) |
+
+## Runway
+
+One model stands on the set in nine looks. She turns through eight views, changes looks with a single turn, strikes Walk, Hip and Editorial poses, and every option moves the garment itself: hems rise, jackets come off, zips close.
+
+- **Same face in every view.** Each turned view carries a sharp close-up head locked to her front face, so she never blurs or drifts while turning.
+- **New looks from a designer's photos.** On the local dev and preview servers, **New look** opens a brief page that takes front, back, left and right photos and up to five options. The look waits in the room as "in fitting" until `tools/buildlook.py` builds it. The live site is read only.
 
 ## How it works
 
@@ -57,6 +64,8 @@ npm test         # Playwright tests, desktop and phone
 | `src/show/gl.js` | Shaders: plates, straps and the studio set |
 | `src/*.jsx` | Page chrome: collections nav, option card, stage host |
 | `tools/showkit.py` | Python asset kit for cutting, aligning and packing new plates |
+| `tools/buildlook.py` | One-command Runway look builder: face lock, eight-view turn, sharp heads, poses and option motions |
+| `tools/new-look.html`, `tools/inbox.js` | Designer brief page and the local upload inbox behind **New look** |
 
 ## Adding a product
 
@@ -73,4 +82,4 @@ Shader techniques studied from [gokayfem/glsl-studies](https://github.com/gokayf
 
 ## License
 
-[MIT](LICENSE)
+[CC BY 4.0](LICENSE). Share and adapt anything here, including commercially, as long as you credit the source.

@@ -130,6 +130,7 @@ uniform vec4 uCards[3];
 uniform float uCardRot[3];
 uniform float uCardOn[3];
 uniform float uSweep;
+uniform float uSettled;
 uniform vec4 uCellA;
 uniform vec4 uCellB;
 uniform float uSmear;
@@ -368,7 +369,7 @@ void main() {
     vec3 c = result.rgb / result.a;
     float grey = toSrgb(vec3(dot(toLinear(c), LUMA))).r;
     grey = clamp(0.5 + (grey - 0.5) * 1.1, 0.0, 1.0);
-    result.rgb = mix(vec3(grey), c, swatchCover()) * result.a;
+    result.rgb = mix(vec3(grey), c, max(swatchCover(), uSettled)) * result.a;
   }
   if (uShade > 0.5) result *= swatchCover();
   gl_FragColor = vec4(result.rgb * uTint.rgb, result.a) * uTint.a * (1.0 - smoothstep(uFloor - 0.0015, uFloor + 0.0015, vPos.y));

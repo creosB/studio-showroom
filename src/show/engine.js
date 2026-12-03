@@ -316,6 +316,7 @@ export function createStage(canvas, hooks = {}) {
       gl.uniform4fv(u["uCards[0]"], look.sweep.rects);
       gl.uniform1fv(u["uCardRot[0]"], look.sweep.turns);
       gl.uniform1fv(u["uCardOn[0]"], look.sweep.on);
+      gl.uniform1f(u.uSettled, look.sweep.settled);
     }
     gl.uniform4fv(u.uCellA, look.cellA || WHOLE);
     gl.uniform4fv(u.uCellB, look.cellB || WHOLE);
@@ -412,6 +413,10 @@ export function createStage(canvas, hooks = {}) {
         const b = source(viewB);
         if (!a.tex) return;
         if (!b.tex) return this.view(viewA, at, look);
+        if (a.meta.seat !== b.meta.seat) {
+          const tone = t < 0.5 ? look.split?.a : look.split?.b;
+          return this.view(t < 0.5 ? viewA : viewB, at, { ...look, split: look.split && { a: tone, b: tone } });
+        }
         const px = corners(a.meta, at);
         const u = r.select("sprite");
         r.bind(0, a.tex);

@@ -735,6 +735,7 @@ const FLIP = { slow: 0.14, fast: 0.04 };
 const PACE = { morph: 2, part: 1.7, swing: 4.6, dye: 1.2, step: 6.5 };
 const SHADE = { x: 0.035, y: 0.045, alpha: 0.14, blur: 4.2 };
 const SHADOW = [0, 0, 0];
+const SETTLED = { risen: 0.8, left: 0.25 };
 const SMEAR = { from: 0.8, gain: 0.04, most: 0.04 };
 const UNSETTLE = 0.3;
 const MORPH_SPREAD = 1.1;
@@ -866,9 +867,8 @@ class Outfit {
     return this.P ? this.P.b.lin : this.c.cards[0].lin;
   }
   view(pen, index) {
-    const plate = this.front();
     const sheet = this.sheet();
-    return index === 0 || !pen.hasTurn(sheet) ? { plate } : { plate, turn: sheet, index };
+    return index === 0 || !pen.hasTurn(sheet) ? { plate: this.front() } : { plate: this.stance(UPRIGHT), turn: sheet, index };
   }
   draw(pen, at, look) {
     const dressed = { P: this.P, dyeP: GARMENT_DYE, ...look };
@@ -932,7 +932,7 @@ class RunwayRig {
     this.rate = 0;
     this.grip = false;
     this.ring = new Spring(chipFor(this.outfits.get(cfg.id).lead()) ?? 0, 5.2, 0.62);
-    this.sweep = { rects: new Float32Array(12), turns: new Float32Array(3), on: new Float32Array(3) };
+    this.sweep = { rects: new Float32Array(12), turns: new Float32Array(3), on: new Float32Array(3), settled: 0 };
   }
   aimRing(outfit, least) {
     const chip = chipFor(outfit.lead());
@@ -1070,6 +1070,7 @@ class RunwayRig {
       rects.set(live ? [at.x, at.y, (CARD.wide * k) / 2 + CARD.margin, half + CARD.margin] : [0, 0, -1, -1], i * 4);
       turns[i] = rot;
       on[i] = live ? alpha : 0;
+      this.sweep.settled = Math.min(i ? this.sweep.settled : 1, smooth(SETTLED.risen, 1, up) * (1 - smooth(0, SETTLED.left, out)));
       const blur = 3.2 * Math.max(out > 0 ? Math.min(1, out * 2.5) : 0, Math.sin(Math.PI * up) * (up < 1 ? 1 : 0));
       return { at, alpha, blur, live, tone: outfit.cards[i] };
     });

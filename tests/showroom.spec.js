@@ -168,6 +168,48 @@ test("a wide pose cuts in under the flash and stands up again", async ({ page })
   expect(problems).toEqual([]);
 });
 
+async function picture(page) {
+  return page.evaluate(() => {
+    const shown = document.querySelector("canvas");
+    shown.stage.advance(0.03);
+    const small = document.createElement("canvas");
+    small.width = 160;
+    small.height = Math.round((160 * shown.height) / shown.width);
+    const pen = small.getContext("2d");
+    pen.drawImage(shown, 0, 0, small.width, small.height);
+    return [...pen.getImageData(0, 0, small.width, small.height).data];
+  });
+}
+
+function apart(a, b) {
+  let changed = 0;
+  for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 90) changed += 1;
+  return changed / (a.length / 4);
+}
+
+async function turnTo(page, button, steps, yaw) {
+  for (let i = 0; i < steps; i += 1) await page.getByRole("button", { name: button }).click();
+  await expect.poll(() => yawAfter(page, 0.5), { timeout: 15_000 }).toBeCloseTo(yaw, 2);
+  await expect.poll(async () => (await stage(page, "info")).heads, { timeout: 10_000 }).toBeGreaterThan(0);
+  await stage(page, "advance", 2);
+}
+
+test("turned away from a wide pose she is the same size as turned from standing", async ({ page }) => {
+  const problems = watch(page);
+  await openRunway(page);
+  await turnTo(page, "Turn right", 3, 0.375);
+  const standing = await picture(page);
+  await turnTo(page, "Turn left", 3, 0);
+  await page.getByRole("radio", { name: "Power", exact: true }).click();
+  await expect.poll(() => poseAfter(page, 0.5), { timeout: 20_000 }).toBe("power");
+  await stage(page, "advance", 2);
+  const posed = await picture(page);
+  await turnTo(page, "Turn right", 3, 0.375);
+  expect(apart(posed, await picture(page))).toBeGreaterThan(0.05);
+  expect(apart(standing, await picture(page))).toBeLessThan(0.02);
+  expect(problems).toEqual([]);
+});
+
 test("a second model wears the look, keeps the options, and hands it back", async ({ page }) => {
   const problems = watch(page);
   await openRunway(page);

@@ -29,7 +29,7 @@ import numpy as np, cv2
 from PIL import Image
 import lookkit, turnkit, partkit, showkit, shapekit
 
-GATE = {'face': 0.95, 'head_diff': 1.0, 'turn_match': 0.7, 'turn_head_diff': 1.0, 'outside': 0.001, 'axis_drift': 14.0, 'halo': 120}
+GATE = {'face': 0.95, 'head_diff': 1.0, 'turn_match': 0.7, 'turn_head_diff': 1.0, 'outside': 0.001, 'axis_drift': 14.0, 'halo': 120, 'haze': 0.1}
 MOST = {'options': 5, 'values': 4, 'poses': 8}
 POSE_REACH = 0.16
 WIDE = {'size': (1792, 1920), 'at': (384, 384), 'rise': 6}
@@ -184,6 +184,11 @@ def banded(view, like, edges):
     m = band_mask(edges)[:, None, None]
     return partkit.unpremul(partkit.premul(like) * (1 - m) + eased(view, like, edges) * m)
 
+def haze(view):
+    """How much of a cutout is soft matte lying away from its solid body, as a share of the figure: a backdrop glow."""
+    a = view[..., 3]; far = cv2.dilate((a > 0.95).astype(np.uint8), disc(3)) == 0
+    return round(float(((a > 0.05) & (a < 0.95) & far).sum() / max((a > 0.5).sum(), 1)), 4)
+
 def on_body(row, height): return row if 0.18 * height < row < 0.93 * height else None
 
 def turned(prefix, front, ref, home, like=None, rows=None, band=None):
@@ -242,7 +247,8 @@ def stances(spec, name, front, base):
     for pose, label, *more in spec['poses']:
         stance = f'{name}_pose_{pose}'; how = more[0] if more else {}; raw = lookkit.rd(path(f'pose_{pose}_front.png'))
         if how.get('wide'):
-            plates[stance], seats[stance], report['poses'][stance] = wide(front, raw, how.get('scale'))
+            plates[stance], seats[stance], report['poses'][stance] = wide(front, tidy(raw), how.get('scale'))
+            report['poses'][stance]['haze'] = haze(raw)
         else:
             plates[stance], report['fronts'][stance] = lookkit.lock(raw, base); flows.append((stance, front, plates[stance], POSE_REACH))
         entries.append({'id': pose, 'label': label, 'plate': stance, 'flow': None if how.get('wide') else stance})
@@ -273,6 +279,7 @@ def repose(spec):
     base = lookkit.rd(os.path.join(WORK, 'model', spec.get('model', MODEL), 'base.png')); front = lookkit.rd(path(f'built/{name}.png'))
     plates, flows, seats, report, entries = stances(spec, name, front, base)
     bad = [f'{state} face lock {r["after"]} / {r["head_diff"]}' for state, r in report['fronts'].items() if not r['pass']]
+    bad += [f'{state} glows around the figure ({r["haze"]}): cut it out again' for state, r in report['poses'].items() if r['haze'] > GATE['haze']]
     print(json.dumps({'look': look, 'poses': report['poses'], 'failed': bad}))
     if bad or args.dry: sys.exit(1 if bad else 0)
     posed = lambda n: n.startswith(f'{name}_pose_')
@@ -319,6 +326,7 @@ def check(report):
             need(v['match'] >= GATE['turn_match'] and v['head_diff'] <= GATE['turn_head_diff'], f'{name} {angle} head {v["match"]} / {v["head_diff"]}')
         need(t['axis_drift'] <= GATE['axis_drift'], f'{name} axis drifts {t["axis_drift"]} px between views')
         need(t['halo'] <= GATE['halo'], f'{name} halo {t["halo"]} px')
+    for state, r in report.get('poses', {}).items(): need(r['haze'] <= GATE['haze'], f'{state} glows around the figure ({r["haze"]}): cut it out again')
     return bad
 
 def main():

@@ -23,35 +23,67 @@
         "#d3262a",
         "#e6a81e"
       ],
-      "option": {
-        "key": "legs",
-        "label": "Trousers",
-        "values": [
-          [
-            "full",
-            "Full"
+      "plate": "look_eyelet",
+      "turn": "look_eyelet",
+      "options": [
+        {
+          "key": "legs",
+          "label": "Trousers",
+          "values": [
+            [
+              "full",
+              "Full"
+            ],
+            [
+              "crop",
+              "Cropped"
+            ]
           ],
-          [
-            "crop",
-            "Cropped"
-          ]
-        ]
-      },
-      "plates": {
-        "full": "look_eyelet",
-        "crop": "look_eyelet_crop"
-      },
-      "turns": {
-        "full": "look_eyelet",
-        "crop": "look_eyelet_crop"
-      },
-      "motion": {
-        "kind": "hem",
-        "mask": "mask_eyelet",
-        "top": 0.6,
-        "long": 0.9512,
-        "short": 0.7956
-      }
+          "plates": {
+            "crop": "look_eyelet_legs_crop"
+          },
+          "turns": {
+            "crop": "look_eyelet_legs_crop"
+          },
+          "motion": {
+            "kind": "hem",
+            "mask": "look_eyelet_legs_mask",
+            "top": 0.6,
+            "long": 0.9512,
+            "short": 0.7956
+          }
+        },
+        {
+          "key": "jacket",
+          "label": "Jacket",
+          "values": [
+            [
+              "on",
+              "On"
+            ],
+            [
+              "off",
+              "Off"
+            ]
+          ],
+          "plates": {
+            "off": "look_eyelet_jacket_off"
+          },
+          "turns": {
+            "off": "look_eyelet_jacket_off"
+          },
+          "motion": {
+            "kind": "morph",
+            "rows": [
+              0.122,
+              0.576
+            ],
+            "flows": {
+              "on>off": "look_eyelet_jacket_on_off"
+            }
+          }
+        }
+      ]
     },
     {
       "id": "bolt",
@@ -69,36 +101,38 @@
         "#d6221c",
         "#a8a9ad"
       ],
-      "option": {
-        "key": "jacket",
-        "label": "Jacket",
-        "values": [
-          [
-            "on",
-            "On"
+      "plate": "look_bolt",
+      "turn": "look_bolt",
+      "options": [
+        {
+          "key": "jacket",
+          "label": "Jacket",
+          "values": [
+            [
+              "on",
+              "On"
+            ],
+            [
+              "off",
+              "Off"
+            ]
           ],
-          [
-            "off",
-            "Off"
-          ]
-        ]
-      },
-      "plates": {
-        "on": "look_bolt",
-        "off": "look_bolt_off"
-      },
-      "turns": {
-        "on": "look_bolt",
-        "off": "look_bolt_off"
-      },
-      "motion": {
-        "kind": "doors",
-        "mask": "mask_bolt",
-        "centre": 0.5005,
-        "half": 0.228,
-        "pivot": 0.31,
-        "depth": 0.22
-      }
+          "plates": {
+            "off": "look_bolt_jacket_off"
+          },
+          "turns": {
+            "off": "look_bolt_jacket_off"
+          },
+          "motion": {
+            "kind": "doors",
+            "mask": "look_bolt_jacket_mask",
+            "centre": 0.5005,
+            "half": 0.228,
+            "pivot": 0.31,
+            "depth": 0.22
+          }
+        }
+      ]
     },
     {
       "id": "strata",
@@ -116,35 +150,37 @@
         "#e2a21c",
         "#c7531f"
       ],
-      "option": {
-        "key": "below",
-        "label": "Below",
-        "values": [
-          [
-            "trousers",
-            "Trousers"
+      "plate": "look_strata",
+      "turn": "look_strata",
+      "options": [
+        {
+          "key": "below",
+          "label": "Below",
+          "values": [
+            [
+              "trousers",
+              "Trousers"
+            ],
+            [
+              "skirt",
+              "Mini skirt"
+            ]
           ],
-          [
-            "skirt",
-            "Mini skirt"
-          ]
-        ]
-      },
-      "plates": {
-        "trousers": "look_strata",
-        "skirt": "look_strata_skirt"
-      },
-      "turns": {
-        "trousers": "look_strata",
-        "skirt": "look_strata_skirt"
-      },
-      "motion": {
-        "kind": "hem",
-        "mask": "mask_strata",
-        "top": 0.42,
-        "long": 0.9251,
-        "short": 0.5742
-      }
+          "plates": {
+            "skirt": "look_strata_below_skirt"
+          },
+          "turns": {
+            "skirt": "look_strata_below_skirt"
+          },
+          "motion": {
+            "kind": "hem",
+            "mask": "look_strata_below_mask",
+            "top": 0.42,
+            "long": 0.9251,
+            "short": 0.5742
+          }
+        }
+      ]
     },
     {
       "id": "gulp",
@@ -162,43 +198,45 @@
         "#16a8b6",
         "#c8292e"
       ],
-      "option": {
-        "key": "zip",
-        "label": "Zip",
-        "values": [
-          [
-            "open",
-            "Open"
+      "plate": "look_gulp",
+      "turn": "look_gulp",
+      "options": [
+        {
+          "key": "zip",
+          "label": "Zip",
+          "values": [
+            [
+              "open",
+              "Open"
+            ],
+            [
+              "shut",
+              "Zipped"
+            ]
           ],
-          [
-            "shut",
-            "Zipped"
-          ]
-        ]
-      },
-      "plates": {
-        "open": "look_gulp",
-        "shut": "look_gulp_shut"
-      },
-      "turns": {
-        "open": "look_gulp",
-        "shut": "look_gulp_shut"
-      },
-      "motion": {
-        "kind": "zip",
-        "centre": 0.502,
-        "gap": 0.045,
-        "reach": 0.16,
-        "notch": 0.07,
-        "teeth": [
-          0.15,
-          0.41
-        ],
-        "travel": [
-          0.512,
-          0.112
-        ]
-      }
+          "plates": {
+            "shut": "look_gulp_zip_shut"
+          },
+          "turns": {
+            "shut": "look_gulp_zip_shut"
+          },
+          "motion": {
+            "kind": "zip",
+            "centre": 0.502,
+            "gap": 0.045,
+            "reach": 0.16,
+            "notch": 0.07,
+            "teeth": [
+              0.15,
+              0.41
+            ],
+            "travel": [
+              0.512,
+              0.112
+            ]
+          }
+        }
+      ]
     },
     {
       "id": "lotus",
@@ -216,35 +254,37 @@
         "#f2a9b6",
         "#de6b9c"
       ],
-      "option": {
-        "key": "skirt",
-        "label": "Skirt",
-        "values": [
-          [
-            "maxi",
-            "Maxi"
+      "plate": "look_lotus",
+      "turn": "look_lotus",
+      "options": [
+        {
+          "key": "skirt",
+          "label": "Skirt",
+          "values": [
+            [
+              "maxi",
+              "Maxi"
+            ],
+            [
+              "mini",
+              "Mini"
+            ]
           ],
-          [
-            "mini",
-            "Mini"
-          ]
-        ]
-      },
-      "plates": {
-        "maxi": "look_lotus",
-        "mini": "look_lotus_mini"
-      },
-      "turns": {
-        "maxi": "look_lotus",
-        "mini": "look_lotus_mini"
-      },
-      "motion": {
-        "kind": "hem",
-        "mask": "mask_lotus",
-        "top": 0.4,
-        "long": 0.9082,
-        "short": 0.5358
-      }
+          "plates": {
+            "mini": "look_lotus_skirt_mini"
+          },
+          "turns": {
+            "mini": "look_lotus_skirt_mini"
+          },
+          "motion": {
+            "kind": "hem",
+            "mask": "look_lotus_skirt_mask",
+            "top": 0.4,
+            "long": 0.9082,
+            "short": 0.5358
+          }
+        }
+      ]
     },
     {
       "id": "bubble",
@@ -254,7 +294,8 @@
       "price": 690,
       "dye": "cobalt",
       "plate": "look_bubble",
-      "turn": "look_bubble"
+      "turn": "look_bubble",
+      "options": []
     },
     {
       "id": "fan",
@@ -264,7 +305,8 @@
       "price": 480,
       "dye": "tomato",
       "plate": "look_fan",
-      "turn": "look_fan"
+      "turn": "look_fan",
+      "options": []
     },
     {
       "id": "trench",
@@ -274,7 +316,8 @@
       "price": 1150,
       "dye": "butter",
       "plate": "look_trench",
-      "turn": "look_trench"
+      "turn": "look_trench",
+      "options": []
     }
   ]
 }

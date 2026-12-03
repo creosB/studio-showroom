@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { RotateCcw, RotateCw, ShoppingBag, ZoomIn, ZoomOut } from "lucide-react";
+import { Plus, RotateCcw, RotateCw, ShoppingBag, ZoomIn, ZoomOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import PieceCard from "./PieceCard";
@@ -41,6 +41,28 @@ function Turner({ onTurn, className }) {
         <RotateCw aria-hidden />
       </Button>
     </div>
+  );
+}
+
+function NewLook() {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    fetch("/inbox")
+      .then((answer) => setOpen(answer.ok && (answer.headers.get("content-type") ?? "").includes("json")))
+      .catch(() => {});
+  }, []);
+  if (!open) return null;
+  return (
+    <Button
+      asChild
+      variant="secondary"
+      className="pointer-events-auto h-10 rounded-full bg-paper px-4 text-[14px] font-medium text-foreground shadow-[0_10px_30px_-12px] shadow-shade/50 transition-transform hover:bg-well active:scale-[0.97]"
+    >
+      <a href="/new-look">
+        <Plus aria-hidden />
+        New look
+      </a>
+    </Button>
   );
 }
 
@@ -122,6 +144,7 @@ export default function App() {
         <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-2 p-3 @4xl:p-6">
           <Closer on={closer} onToggle={() => setCloser((on) => !on)} labelled className="hidden h-10 px-4 @4xl:inline-flex" />
           {room.turns && <Turner onTurn={(steps) => stage.current?.turn(steps)} />}
+          {room.turns && <NewLook />}
         </div>
       </div>
 

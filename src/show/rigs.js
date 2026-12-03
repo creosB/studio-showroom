@@ -729,15 +729,19 @@ const CARDS = [
   { up: 0.28, x: -0.02, tilt: -0.27 },
 ];
 const STOPS = 8;
-const CHANGE = { dur: 1.9, leave: 0.26, spin: [0.14, 0.72], enter: 0.5, rise: 0.36, lag: 0.07 };
+const CHANGE = { dur: 2.4, leave: 0.55, spin: [0.03, 0.86], turns: 2, enter: 0.6, rise: 0.28, lag: 0.25 };
 const ARRIVE = { from: 0.75, turn: 0.85 };
+const FLIP = { slow: 0.16, fast: 0.04, squash: 0.1 };
+const SHADE = { x: 0.035, y: 0.045, alpha: 0.14, blur: 4.2 };
+const SHADOW = [0, 0, 0];
+const SMEAR = { from: 0.8, gain: 0.04, most: 0.04 };
 const UNSETTLE = 0.3;
-const LIT = [0.3, FIGURE.chin];
+const MORPH_SPREAD = 1.1;
+const LIT = [1, FIGURE.chin];
 const CHIPS = 36;
 const RING_FRONT = 0.25;
 
 const frac = (x) => x - Math.floor(x);
-const smoother = (t) => t * t * t * (t * (t * 6 - 15) + 10);
 
 function chipFor(lin) {
   const c = lin.map((v) => Math.max(0, v) ** (1 / 2.2));
@@ -755,16 +759,17 @@ function chipFor(lin) {
   return (best + 0.5) / CHIPS - RING_FRONT;
 }
 
+const poseOf = (part, value) => (value === part.to ? 1 : 0);
+
 class Outfit {
   constructor(cfg, state) {
     this.c = cfg;
-    this.part = cfg.part ? new Blend(state[cfg.part.key], cfg.part.dur ?? 0.95) : null;
-    this.swing = cfg.part ? new Spring(this.pose(state), 8.5, 0.6) : null;
+    this.parts = cfg.parts.map((part) => ({ part, ...this.rest(part, state[part.key]) }));
     this.P = cfg.dye ? new Tone(FABRIC[state[cfg.dye]]) : null;
     this.cards = this.palette(state).map((colour) => new Tone(colour, 0.9));
   }
-  pose(state) {
-    return state[this.c.part.key] === this.c.part.to ? 1 : 0;
+  rest(part, value) {
+    return { blend: new Blend(value, part.motion.dur ?? (part.motion.kind === "morph" ? 1.25 : 0.95)), swing: part.motion.kind === "morph" ? null : new Spring(poseOf(part, value), 8.5, 0.6) };
   }
   palette(state) {
     if (!this.c.dye) return this.c.cards;
@@ -772,16 +777,15 @@ class Outfit {
     return [fabric, fabric.tint, fabric.shade];
   }
   moves(state) {
-    return Boolean(this.part) && state[this.c.part.key] !== this.part.goal;
+    return this.parts.some((p) => state[p.part.key] !== p.blend.goal);
   }
   set(state, settle) {
-    const c = this.c;
-    if (this.part) {
-      if (settle) {
-        this.part = new Blend(state[c.part.key], c.part.dur ?? 0.95);
-        this.swing = new Spring(this.pose(state), 8.5, 0.6);
-      } else {
-        this.part.set(state[c.part.key]);
+    for (const p of this.parts) {
+      const value = state[p.part.key];
+      if (settle) Object.assign(p, this.rest(p.part, value));
+      else if (value !== p.blend.goal) {
+        for (const other of this.parts) if (other !== p && (other.blend.moving || other.swing?.busy)) Object.assign(other, this.rest(other.part, other.blend.goal));
+        p.blend.set(value);
       }
     }
     this.tint(state);
@@ -791,27 +795,29 @@ class Outfit {
     this.palette(state).forEach((colour, i) => this.cards[i].set(colour));
   }
   update(dt) {
-    const s = this.part;
-    if (s) {
+    for (const { part, blend: s, swing } of this.parts) {
       s.update(dt);
+      if (!swing) continue;
       const heading = s.moving && s.dir > 0 ? s.b : s.a;
-      const unsettling = s.moving && heading === this.c.part.from && (s.a === this.c.part.to ? s.t : 1 - s.t) < UNSETTLE * 0.8;
-      this.swing.to = unsettling ? 1 : this.pose({ [this.c.part.key]: heading });
-      this.swing.update(dt);
+      const unsettling = s.moving && heading === part.from && (s.a === part.to ? s.t : 1 - s.t) < UNSETTLE * 0.8;
+      swing.to = unsettling ? 1 : poseOf(part, heading);
+      swing.update(dt);
     }
     this.P?.update(dt);
     for (const card of this.cards) card.update(dt);
   }
-  get worn() {
-    const s = this.part;
-    if (!s) return null;
-    return s.moving && s.t > 0.5 ? s.b : s.a;
+  named(kind, base, valueOf) {
+    const alts = this.parts.map((p) => p.part[kind][valueOf(p)]).filter(Boolean);
+    return alts.length < 2 ? (alts[0] ?? base) : [base, ...alts].join("~");
+  }
+  worn(p) {
+    return p.blend.moving && p.blend.t > 0.5 ? p.blend.b : p.blend.a;
   }
   front() {
-    return this.part ? this.c.plates[this.worn] : this.c.plate;
+    return this.named("plates", this.c.plate, (p) => this.worn(p));
   }
   sheet() {
-    return this.part ? this.c.turns[this.worn] : this.c.turn;
+    return this.named("turns", this.c.turn, (p) => this.worn(p));
   }
   colour() {
     return this.P ? (this.P.t < 0.5 ? this.P.a : this.P.b) : null;
@@ -822,40 +828,46 @@ class Outfit {
   view(pen, index) {
     const plate = this.front();
     const sheet = this.sheet();
-    return index === 0 || !pen.hasTurn(sheet) ? { plate, sheet } : { plate, sheet, turn: sheet, index };
+    return index === 0 || !pen.hasTurn(sheet) ? { plate } : { plate, turn: sheet, index };
   }
   draw(pen, at, look) {
-    const c = this.c;
-    const dressed = { P: this.P, dyeP: GARMENT_DYE, sheet: this.sheet(), ...look };
-    const s = this.part;
-    if (!s || !(s.moving || this.swing.busy)) return pen.view({ plate: this.front(), sheet: dressed.sheet }, at, dressed);
-    const m = c.part.motion;
-    const t = s.moving ? (s.a === c.part.from ? s.t : 1 - s.t) : this.pose({ [c.part.key]: s.a });
-    const closing = (s.moving && s.dir > 0 ? s.b : s.a) === c.part.to;
+    const dressed = { P: this.P, dyeP: GARMENT_DYE, ...look };
+    pen.hasTurn(this.sheet());
+    const live = this.parts.find((p) => p.blend.moving || p.swing?.busy);
+    if (!live) return pen.view({ plate: this.front() }, at, dressed);
+    const { part, blend: s, swing } = live;
+    const m = part.motion;
+    const wearing = (value) => this.named("plates", this.c.plate, (p) => (p === live ? value : this.worn(p)));
+    if (m.kind === "morph") {
+      const flow = flowOf(m.flows, s.a, s.b);
+      return pen.morph(wearing(s.a), wearing(s.b), flow.name, flow.swap, s.t, at, { ...dressed, front: [...m.rows, MORPH_SPREAD] });
+    }
+    const t = s.moving ? (s.a === part.from ? s.t : 1 - s.t) : poseOf(part, s.a);
+    const closing = (s.moving && s.dir > 0 ? s.b : s.a) === part.to;
     const settle = closing ? smooth(0.62, 0.92, t) : 1 - smooth(0, UNSETTLE, 1 - t);
-    const swing = this.swing.x;
     const pose = { t, part: [0, 0, 0, 0], part2: [0, 0, 0, settle] };
-    if (m.kind === "hem") pose.part = [m.top, m.long, m.short, lerp(m.long, m.short, Math.min(1.03, Math.max(-0.04, swing)))];
+    if (m.kind === "hem") pose.part = [m.top, m.long, m.short, lerp(m.long, m.short, Math.min(1.03, Math.max(-0.04, swing.x)))];
     else if (m.kind === "doors") {
       pose.part = [m.centre, m.half, m.pivot, m.depth];
-      pose.part2[0] = 1.5 * clamp01(swing);
+      pose.part2[0] = 1.5 * clamp01(swing.x);
     } else {
       pose.part = [m.centre, m.gap, m.reach, lerp(m.travel[0], m.travel[1], ease(t))];
       pose.part2 = [m.notch, m.teeth[0], m.teeth[1], settle];
     }
-    return pen.part(c.plates[c.part.from], c.plates[c.part.to], m, pose, at, dressed);
+    return pen.part(wearing(part.from), wearing(part.to), m, pose, at, dressed);
   }
 }
 
 class RunwayRig {
   static light(cfg) {
-    const fronts = cfg.part ? Object.values(cfg.plates) : [cfg.plate];
-    const mask = cfg.part?.motion.mask;
-    return ["plate:swatch", ...fronts.map((name) => `plate:${name}`), ...(mask ? [`plate:${mask}`] : [])];
+    const fronts = [cfg.plate, ...cfg.parts.flatMap((p) => Object.values(p.plates))];
+    const masks = cfg.parts.map((p) => p.motion.mask).filter(Boolean);
+    const flows = cfg.parts.flatMap((p) => Object.values(p.motion.flows ?? {}));
+    return ["plate:swatch", ...[...fronts, ...masks].map((name) => `plate:${name}`), ...flows.map((name) => `flow:${name}`)];
   }
   static needs(cfg) {
-    const sheets = cfg.part ? Object.values(cfg.turns) : [cfg.turn];
-    return [...RunwayRig.light(cfg), ...sheets.map((name) => `turn:${name}`)];
+    const alts = cfg.parts.flatMap((p) => Object.values(p.turns));
+    return [...RunwayRig.light(cfg), `turn:${cfg.turn}`, ...(alts.length === 1 ? [`turn:${alts[0]}`] : [])];
   }
   constructor(cfg, state) {
     this.size = cfg.size;
@@ -869,6 +881,9 @@ class RunwayRig {
     this.queued = null;
     this.arrive = -0.4;
     this.yaw = new Spring(ARRIVE.from, 9, 0.85);
+    this.facing = Math.round(ARRIVE.from * STOPS);
+    this.last = this.facing;
+    this.flip = 1;
     this.spinFrom = 0;
     this.spinTo = 1;
     this.rate = 0;
@@ -933,12 +948,12 @@ class RunwayRig {
     const leg = L.moving ? `${L.a}>${L.b}` : "";
     if (leg && leg !== this.leg) {
       this.spinFrom = frac(this.yaw.x);
-      this.spinTo = this.spinFrom <= 0.375 ? 1 : 2;
+      this.spinTo = CHANGE.turns + (this.spinFrom > 0.375 ? 1 : 0);
       this.grip = false;
     }
     this.leg = leg;
     if (L.moving) {
-      this.yaw.x = lerp(this.spinFrom, this.spinTo, smoother(clamp01((L.t - CHANGE.spin[0]) / (CHANGE.spin[1] - CHANGE.spin[0]))));
+      this.yaw.x = lerp(this.spinFrom, this.spinTo, ease(clamp01((L.t - CHANGE.spin[0]) / (CHANGE.spin[1] - CHANGE.spin[0]))));
       this.yaw.to = this.yaw.x;
       this.yaw.v = 0;
     } else if (this.arrive < ARRIVE.turn) {
@@ -951,10 +966,22 @@ class RunwayRig {
     this.rate = dt > 0 ? (this.yaw.x - before) / dt : 0;
     const settled = Math.abs(this.yaw.to - this.yaw.x) < 0.006 && Math.abs(this.yaw.v) < 0.08;
     if (!L.moving && !this.grip && this.arrive >= ARRIVE.turn && settled) {
-      this.yaw.x = frac(this.yaw.to + 0.0005) < 0.001 ? 0 : frac(this.yaw.to);
-      this.yaw.to = this.yaw.x;
+      const rest = frac(this.yaw.to + 0.0005) < 0.001 ? 0 : frac(this.yaw.to);
+      const whole = Math.round(this.yaw.x - rest) * STOPS;
+      this.facing -= whole;
+      this.last -= whole;
+      this.yaw.x = rest;
+      this.yaw.to = rest;
       this.yaw.v = 0;
     }
+    const turned = this.yaw.x * STOPS;
+    if (Math.abs(turned - this.facing) > 0.56) {
+      this.last = this.facing;
+      this.facing = Math.round(turned);
+      this.flip = 0;
+    }
+    const dwell = 1 / Math.max(STOPS * Math.abs(this.rate), 0.001);
+    this.flip = Math.min(1, this.flip + dt / Math.min(FLIP.slow, Math.max(FLIP.fast, dwell * 0.6)));
     if (this.queued && this.fronting()) {
       this.outfits.get(this.worn).set(this.queued, false);
       this.queued = null;
@@ -1008,21 +1035,19 @@ class RunwayRig {
     else this.place(pen, from, here, to ? L.t / CHANGE.leave : 0);
 
     const at = { x: 0, y: 0, size: this.size, pu: FIGURE.pu, pv: FIGURE.pv };
-    const turned = this.yaw.x * STOPS;
-    const stop = Math.floor(turned + 0.0005);
     const cell = (index) => ((index % STOPS) + STOPS) % STOPS;
-    const between = Math.max(0, turned - stop);
-    const swap = to ? this.spinTo * STOPS - STOPS / 2 : Infinity;
+    const swap = to ? (this.spinTo - 0.5) * STOPS : Infinity;
     const wearer = (index) => (index >= swap ? to : from);
-    const look = { sweep: this.sweep, smear: Math.min(0.07, Math.abs(this.rate) * 0.034), lit: LIT };
-    if (between < 0.001) {
-      const outfit = wearer(stop);
-      if (cell(stop) === 0) return outfit.draw(pen, at, look);
-      return pen.view(outfit.view(pen, cell(stop)), at, { P: outfit.P, dyeP: GARMENT_DYE, ...look });
+    const look = { sweep: this.sweep, smear: Math.min(SMEAR.most, Math.max(0, Math.abs(this.rate) - SMEAR.from) * SMEAR.gain), lit: LIT };
+    const outfit = wearer(this.facing);
+    const shown = outfit.view(pen, cell(this.facing));
+    pen.view(shown, { ...at, x: SHADE.x * this.size, y: SHADE.y * this.size }, { sweep: this.sweep, tint: SHADOW, alpha: SHADE.alpha, blur: SHADE.blur, shade: true });
+    if (this.flip < 1) {
+      const before = wearer(this.last);
+      return pen.blend(before.view(pen, cell(this.last)), shown, this.flip, at, { split: { a: before.colour(), b: outfit.colour() }, axis: FIGURE.pu, swivel: FLIP.squash, ...look });
     }
-    const a = wearer(stop);
-    const b = wearer(stop + 1);
-    return pen.blend(a.view(pen, cell(stop)), b.view(pen, cell(stop + 1)), smooth(0.3, 0.7, between), at, { split: { a: a.colour(), b: b.colour() }, turn: between, ...look });
+    if (cell(this.facing) === 0) return outfit.draw(pen, at, look);
+    return pen.view(shown, at, { P: outfit.P, dyeP: GARMENT_DYE, ...look });
   }
 }
 

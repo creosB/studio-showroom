@@ -11,7 +11,7 @@ import numpy as np, cv2
 from PIL import Image
 
 RAW, OUT, MAN = 'raw', 'packed', 'manifest.json'
-GROUPS = ('plates', 'flows', 'strips', 'flaps', 'rings', 'turns')
+GROUPS = ('plates', 'flows', 'strips', 'flaps', 'rings', 'turns', 'shapes')
 M = {g: {} for g in GROUPS}
 if os.path.exists(MAN):
     M.update(json.load(open(MAN)))
@@ -216,12 +216,26 @@ def grid_sheet(names, path, cell=512, step=0.1):
         cv2.putText(t, n, (6, cell - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 1); tiles.append(t)
     Image.fromarray(np.concatenate(tiles, 1)).save(path, quality=85)
 
+def shape(name, rgb, size=None, q=88):
+    """Stores a relief picture (see shapekit.bake) for the plate or turn sheet of the same name."""
+    pil = Image.fromarray(rgb, 'RGB')
+    if size: pil = pil.resize(size, Image.LANCZOS)
+    pil.save(f'{OUT}/shape_{name}.webp', 'WEBP', quality=q, method=6); M['shapes'][name] = {'w': pil.size[0], 'h': pil.size[1]}
+
+def drop(group, name):
+    """Forgets one packed picture and deletes its file."""
+    prefix = {'plates': '', 'flows': 'flow_', 'turns': 'turn_', 'shapes': 'shape_'}[group]
+    for ext in ('webp', 'png'):
+        f = f'{OUT}/{prefix}{name}.{ext}'
+        if os.path.exists(f): os.remove(f)
+    M[group].pop(name, None)
+
 def _uri(f):
     return ('data:image/webp;base64,' if f.endswith('.webp') else 'data:image/png;base64,') + base64.b64encode(open(f'{OUT}/{f}', 'rb').read()).decode()
 def inline(dst):
     L = ['// Generated: every picture is carried inline so the canvas can read its pixels.', '', 'export const PLATES = {']
     for k, p in M['plates'].items():
-        e = [f'w: {p["w"]}', f'h: {p["h"]}', f'box: {json.dumps(p["box"])}'] + [f'{x}: {json.dumps(p[x])}' for x in ('refP', 'refM', 'squash') if x in p]
+        e = [f'w: {p["w"]}', f'h: {p["h"]}', f'box: {json.dumps(p["box"])}'] + [f'{x}: {json.dumps(p[x])}' for x in ('refP', 'refM', 'squash', 'zone') if x in p]
         L.append(f'  {k}: {{ {", ".join(e)}, url: "{_uri(k + ".webp")}" }},')
     L += ['};', '', 'export const FLOWS = {']
     for k, p in M['flows'].items(): L.append(f'  {k}: {{ amp: {p["amp"]}, url: "{_uri("flow_" + k + ".png")}" }},')
@@ -230,7 +244,11 @@ def inline(dst):
         e = [f'tile: {p["tile"]}', f'band: {p["band"]}'] + [f'{x}: {json.dumps(p[x])}' for x in ('refP', 'refM') if x in p]
         L.append(f'  {k.replace("strip_", "")}: {{ {", ".join(e)}, url: "{_uri(k + ".webp")}" }},')
     L += ['};', '', 'export const TURNS = {']
-    for k, p in M['turns'].items(): L.append(f'  {k}: {{ w: {p["w"]}, h: {p["h"]}, cols: {p["cols"]}, rows: {p["rows"]}, url: "{_uri("turn_" + k + ".webp")}" }},')
+    for k, p in M['turns'].items():
+        zone = f', zone: {json.dumps(p["zone"])}' if 'zone' in p else ''
+        L.append(f'  {k}: {{ w: {p["w"]}, h: {p["h"]}, cols: {p["cols"]}, rows: {p["rows"]}{zone}, url: "{_uri("turn_" + k + ".webp")}" }},')
+    L += ['};', '', 'export const SHAPES = {']
+    for k, p in M['shapes'].items(): L.append(f'  {k}: {{ w: {p["w"]}, h: {p["h"]}, url: "{_uri("shape_" + k + ".webp")}" }},')
     L += ['};', '', 'export const FLAPS = ' + json.dumps(M['flaps']) + ';', 'export const RINGS = ' + json.dumps(M['rings']) + ';']
     open(dst, 'w').write('\n'.join(L) + '\n'); print('assets.js', round(os.path.getsize(dst) / 1e6, 2), 'MB')
 def unpack(src):
@@ -243,9 +261,10 @@ def unpack(src):
         open(f'{OUT}/flow_{k}.png', 'wb').write(base64.b64decode(b64)); M['flows'][k] = fields(f)
     for k, f, ext, b64 in line.findall(block('STRIPS')):
         open(f'{OUT}/strip_{k}.webp', 'wb').write(base64.b64decode(b64)); im = Image.open(f'{OUT}/strip_{k}.webp'); M['strips']['strip_' + k] = {'w': im.size[0], 'h': im.size[1], **fields(f)}
-    if 'export const TURNS' in txt:
-        for k, f, ext, b64 in line.findall(block('TURNS')):
-            open(f'{OUT}/turn_{k}.webp', 'wb').write(base64.b64decode(b64)); M['turns'][k] = fields(f)
+    for group in ('turns', 'shapes'):
+        if f'export const {group.upper()}' not in txt: continue
+        for k, f, ext, b64 in line.findall(block(group.upper())):
+            open(f'{OUT}/{group[:-1]}_{k}.webp', 'wb').write(base64.b64decode(b64)); M[group][k] = fields(f)
     M['flaps'] = json.loads(re.search(r'export const FLAPS = (.*);', txt).group(1)); M['rings'] = json.loads(re.search(r'export const RINGS = (.*);', txt).group(1))
     done(); print({g: len(M[g]) for g in GROUPS})
 

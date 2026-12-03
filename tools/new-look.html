@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light" />
+    <title>New look</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&amp;family=Epilogue:wght@500;600&amp;display=swap" />
+    <style>
+      :root {
+        --paper: oklch(0.988 0.003 90);
+        --ground: oklch(0.975 0.004 90);
+        --well: oklch(0.948 0.005 90);
+        --rule: oklch(0.885 0.006 90);
+        --ink: oklch(0.21 0.02 270);
+        --ink-soft: oklch(0.47 0.015 270);
+        --alarm: oklch(0.52 0.21 25);
+        --pill: 999px;
+        --sheet: 20px;
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: var(--ground); color: var(--ink); font: 400 16px/24px "DM Sans", sans-serif; }
+      main { max-width: 760px; margin: 0 auto; padding: 28px 20px 140px; }
+      a { color: inherit; }
+      .back { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; font-weight: 500; text-decoration: none; color: var(--ink-soft); }
+      .back:hover { color: var(--ink); }
+      h1 { margin: 20px 0 8px; font: 600 40px/44px "Epilogue", sans-serif; letter-spacing: -0.01em; }
+      .lead { margin: 0; max-width: 56ch; color: var(--ink-soft); }
+      section { margin-top: 44px; padding-top: 28px; border-top: 1px solid var(--rule); }
+      h2 { margin: 0 0 4px; font: 600 22px/26px "Epilogue", sans-serif; }
+      .help { margin: 0 0 20px; max-width: 60ch; font-size: 14px; line-height: 20px; color: var(--ink-soft); }
+      label, legend { display: block; padding: 0; font-size: 14px; font-weight: 500; line-height: 20px; }
+      .field { margin-top: 16px; }
+      .pair { display: grid; grid-template-columns: 1fr 160px; gap: 16px; }
+      input[type="text"], input[type="number"] {
+        width: 100%; height: 48px; margin-top: 6px; padding: 0 14px; border: 1px solid var(--rule); border-radius: 12px;
+        background: var(--paper); color: var(--ink); font: inherit;
+      }
+      input:focus-visible, button:focus-visible, .slot:focus-within, .chip input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; }
+      .wrong { margin: 6px 0 0; font-size: 14px; line-height: 20px; color: var(--alarm); }
+      .wrong:empty { display: none; }
+
+      .shots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+      .slot { position: relative; display: block; cursor: pointer; }
+      .slot input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+      .frame {
+        display: grid; place-items: center; aspect-ratio: 3 / 4; border: 1px dashed oklch(0.21 0.02 270 / 0.3); border-radius: 12px;
+        background: var(--paper) center / cover no-repeat; color: var(--ink-soft); font-size: 14px; text-align: center;
+      }
+      .slot.over .frame { background-color: var(--well); border-color: var(--ink); }
+      .slot.filled .frame { border-style: solid; border-color: var(--rule); color: transparent; }
+      .slot .name { display: flex; justify-content: space-between; margin-top: 8px; font-size: 14px; font-weight: 500; }
+      .slot .name small { font-size: 14px; font-weight: 400; color: var(--ink-soft); }
+      .more { margin-top: 20px; }
+
+      .none { margin: 0; padding: 20px; border-radius: var(--sheet); background: var(--well); color: var(--ink-soft); font-size: 14px; line-height: 20px; }
+      .option { margin-top: 20px; padding: 20px; border-radius: var(--sheet); background: var(--paper); border: 1px solid var(--rule); }
+      .option header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+      .option h3 { margin: 0; font: 600 17px/24px "Epilogue", sans-serif; }
+      fieldset { margin: 16px 0 0; padding: 0; border: 0; }
+      .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+      .chip { position: relative; }
+      .chip input { position: absolute; opacity: 0; }
+      .chip span { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border: 1px solid var(--rule); border-radius: var(--pill); background: var(--paper); font-size: 14px; font-weight: 500; cursor: pointer; }
+      .chip input:checked + span { border-color: var(--ink); background: var(--ink); color: var(--paper); }
+      .choice { display: grid; grid-template-columns: 72px 1fr 1fr 44px; gap: 12px; align-items: end; margin-top: 12px; }
+      .choice .slot .frame { aspect-ratio: 3 / 4; font-size: 12px; line-height: 16px; }
+      .choice .worn { display: grid; place-items: center; aspect-ratio: 3 / 4; border-radius: 12px; background: var(--well); color: var(--ink-soft); font-size: 12px; line-height: 16px; text-align: center; }
+
+      button { font: inherit; cursor: pointer; }
+      .quiet { min-height: 44px; padding: 0 16px; border: 1px solid var(--rule); border-radius: var(--pill); background: var(--paper); color: var(--ink); font-size: 14px; font-weight: 500; }
+      .quiet:hover { background: var(--well); }
+      .quiet:disabled { color: var(--ink-soft); cursor: default; background: var(--ground); }
+      .drop { width: 44px; min-height: 44px; padding: 0; border: 0; border-radius: var(--pill); background: transparent; color: var(--ink-soft); font-size: 14px; }
+      .drop:hover { background: var(--well); color: var(--ink); }
+      .row { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
+      .count { font-size: 14px; color: var(--ink-soft); }
+
+      .bar { position: fixed; inset: auto 0 0; background: color-mix(in oklab, var(--ground) 92%, transparent); border-top: 1px solid var(--rule); backdrop-filter: blur(8px); }
+      .bar div { display: flex; align-items: center; justify-content: space-between; gap: 16px; max-width: 760px; margin: 0 auto; padding: 14px 20px; }
+      .bar p { margin: 0; font-size: 14px; line-height: 20px; color: var(--ink-soft); }
+      .bar p.bad { color: var(--alarm); }
+      .save { flex: none; min-height: 48px; padding: 0 28px; border: 0; border-radius: var(--pill); background: var(--ink); color: var(--paper); font-weight: 600; transition: transform 120ms; }
+      .save:active { transform: scale(0.97); }
+      .save:disabled { opacity: 0.55; cursor: default; }
+      .done h1 { margin-top: 56px; }
+      .done .row { margin-top: 28px; }
+      [hidden] { display: none !important; }
+
+      @media (max-width: 640px) {
+        h1 { font-size: 32px; line-height: 36px; }
+        .pair { grid-template-columns: 1fr; gap: 0; }
+        .shots { grid-template-columns: repeat(2, 1fr); }
+        .choice { grid-template-columns: 72px 1fr 44px; }
+        .choice .note { grid-column: 2 / 4; }
+        .bar div { flex-direction: column; align-items: stretch; }
+      }
+      @media (prefers-reduced-motion: reduce) { .save { transition: none; } }
+    </style>
+  </head>
+  <body>
+    <main id="brief">
+      <a class="back" href="/">Back to the runway</a>
+      <h1>New look</h1>
+      <p class="lead">Add photos of the garment and say what can change. The studio dresses the model, builds the turn and animates every option.</p>
+
+      <section>
+        <h2>The look</h2>
+        <div class="pair">
+          <div class="field">
+            <label for="name">Name</label>
+            <input id="name" type="text" maxlength="40" autocomplete="off" />
+            <p class="wrong" id="name-wrong"></p>
+          </div>
+          <div class="field">
+            <label for="price">Price in dollars</label>
+            <input id="price" type="number" min="0" step="1" inputmode="numeric" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="line">One line about it</label>
+          <input id="line" type="text" maxlength="90" autocomplete="off" />
+        </div>
+      </section>
+
+      <section>
+        <h2>Photos</h2>
+        <p class="help">Phone photos work. Lay the garment flat or hang it against a plain wall in daylight. Only the front is needed. Each extra side makes the turn truer.</p>
+        <div class="shots" id="shots"></div>
+        <p class="wrong" id="front-wrong"></p>
+        <div class="more">
+          <div class="shots" id="extras"></div>
+          <div class="row"><button type="button" class="quiet" id="add-extra">Add a detail photo</button><span class="count" id="extra-count"></span></div>
+        </div>
+      </section>
+
+      <section>
+        <h2>What can change</h2>
+        <p class="help">An option is one part worn another way: sleeves rolled, a zip closed, a longer hem, a different collar. Up to 5 options.</p>
+        <p class="none" id="none">No options yet. A look without options still turns and takes part in the show.</p>
+        <div id="options"></div>
+        <div class="row"><button type="button" class="quiet" id="add-option">Add an option</button><span class="count" id="option-count"></span></div>
+      </section>
+    </main>
+
+    <main id="done" class="done" hidden>
+      <h1>Saved</h1>
+      <p class="lead" id="done-line"></p>
+      <div class="row">
+        <button type="button" class="quiet" id="another">Add another look</button>
+        <a class="back" href="/">Back to the runway</a>
+      </div>
+    </main>
+
+    <div class="bar" id="bar">
+      <div>
+        <p id="status" role="status"></p>
+        <button type="button" class="save" id="save">Save look</button>
+      </div>
+    </div>
+
+    <template id="slot">
+      <label class="slot">
+        <input type="file" accept="image/png,image/jpeg,image/webp,image/heic,image/heif,.heic,.heif" />
+        <span class="frame">Add photo</span>
+        <span class="name"><span></span><small></small></span>
+      </label>
+    </template>
+
+    <template id="option">
+      <div class="option">
+        <header>
+          <h3></h3>
+          <button type="button" class="quiet remove">Remove</button>
+        </header>
+        <div class="field">
+          <label>Which part</label>
+          <input type="text" class="part" maxlength="24" autocomplete="off" />
+          <p class="wrong part-wrong"></p>
+        </div>
+        <fieldset>
+          <legend>How it changes</legend>
+          <div class="chips"></div>
+        </fieldset>
+        <div class="field">
+          <label>Notes for the studio</label>
+          <input type="text" class="notes" maxlength="160" autocomplete="off" />
+        </div>
+        <fieldset>
+          <legend>Choices</legend>
+          <div class="choices"></div>
+          <p class="wrong choice-wrong"></p>
+          <div class="row"><button type="button" class="quiet add-choice">Add a choice</button></div>
+        </fieldset>
+      </div>
+    </template>
+
+    <script>
+      const MOST = { options: 5, choices: 4, extras: 4 };
+      const SIDES = [["front", "Front", "Needed"], ["back", "Back", ""], ["left", "Left", ""], ["right", "Right", ""]];
+      const CHANGES = [["shorter", "Gets shorter"], ["opens", "Opens"], ["zips", "Zips up"], ["other", "Something else"]];
+      const KINDS = /\.(png|jpe?g|webp|heic|heif)$/i;
+      const $ = (id) => document.getElementById(id);
+      const photos = new Map();
+      let extras = 0;
+      let options = 0;
+
+      function slot(key, name, hint) {
+        const node = $("slot").content.firstElementChild.cloneNode(true);
+        const [input, frame, label] = node.children;
+        label.children[0].textContent = name;
+        label.children[1].textContent = hint;
+        const take = (file) => {
+          if (!file || !KINDS.test(file.name)) return;
+          photos.set(node, file);
+          frame.style.backgroundImage = /\.hei[cf]$/i.test(file.name) ? "" : `url(${URL.createObjectURL(file)})`;
+          frame.textContent = /\.hei[cf]$/i.test(file.name) ? file.name : "";
+          node.classList.add("filled");
+          if (key === "front") $("front-wrong").textContent = "";
+        };
+        input.addEventListener("change", () => take(input.files[0]));
+        node.addEventListener("dragover", (event) => { event.preventDefault(); node.classList.add("over"); });
+        node.addEventListener("dragleave", () => node.classList.remove("over"));
+        node.addEventListener("drop", (event) => { event.preventDefault(); node.classList.remove("over"); take(event.dataTransfer.files[0]); });
+        node.dataset.key = key;
+        return node;
+      }
+
+      function count() {
+        $("add-extra").disabled = extras >= MOST.extras;
+        $("extra-count").textContent = extras ? `${extras} of ${MOST.extras}` : "";
+        $("add-option").disabled = options >= MOST.options;
+        $("option-count").textContent = options ? `${options} of ${MOST.options}` : "";
+        $("none").hidden = options > 0;
+        document.querySelectorAll("#options .option").forEach((node, i) => {
+          node.querySelector("h3").textContent = `Option ${i + 1}`;
+          const rows = node.querySelectorAll(".choice").length;
+          node.querySelector(".add-choice").disabled = rows >= MOST.choices;
+        });
+      }
+
+      function choice(option, worn) {
+        const row = document.createElement("div");
+        row.className = "choice";
+        const picture = worn ? Object.assign(document.createElement("span"), { className: "worn", textContent: "As in the photos" }) : slot("choice", "", "");
+        if (!worn) picture.querySelector(".name").remove();
+        const field = (text, cls) => {
+          const wrap = document.createElement("div");
+          const label = Object.assign(document.createElement("label"), { textContent: text });
+          const input = Object.assign(document.createElement("input"), { type: "text", maxLength: cls === "note" ? 120 : 24, autocomplete: "off", className: cls });
+          wrap.className = cls === "note" ? "note" : "";
+          label.append(input);
+          wrap.append(label);
+          return wrap;
+        };
+        const remove = Object.assign(document.createElement("button"), { type: "button", className: "drop", textContent: "Drop" });
+        remove.setAttribute("aria-label", "Drop this choice");
+        remove.hidden = worn || option.querySelectorAll(".choice").length < 2;
+        remove.addEventListener("click", () => { photos.delete(picture); row.remove(); count(); });
+        row.append(picture, field("Name", "label"), field(worn ? "Anything to know" : "What is different", "note"), remove);
+        option.querySelector(".choices").append(row);
+        count();
+      }
+
+      function addOption() {
+        const node = $("option").content.firstElementChild.cloneNode(true);
+        const group = `change${Date.now()}`;
+        for (const [value, text] of CHANGES) {
+          const chip = document.createElement("label");
+          chip.className = "chip";
+          chip.innerHTML = `<input type="radio" name="${group}" value="${value}" /><span></span>`;
+          chip.lastChild.textContent = text;
+          node.querySelector(".chips").append(chip);
+        }
+        node.querySelector('input[value="other"]').checked = true;
+        node.querySelector(".remove").addEventListener("click", () => {
+          node.querySelectorAll(".slot").forEach((s) => photos.delete(s));
+          node.remove();
+          options -= 1;
+          count();
+        });
+        node.querySelector(".add-choice").addEventListener("click", () => choice(node, false));
+        $("options").append(node);
+        options += 1;
+        choice(node, true);
+        choice(node, false);
+        node.querySelector(".part").focus();
+      }
+
+      const idOf = (name) => name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]/g, "").replace(/^[0-9]+/, "");
+      const extOf = (file) => file.name.match(KINDS)[1].toLowerCase().replace("jpeg", "jpg");
+
+      function read() {
+        const name = $("name").value.trim();
+        const id = idOf(name);
+        const files = [];
+        const keep = (node, stem) => {
+          const file = photos.get(node);
+          if (!file) return null;
+          files.push([`${stem}.${extOf(file)}`, file]);
+          return files.at(-1)[0];
+        };
+        const brief = { id, name, line: $("line").value.trim(), price: Number($("price").value) || 0, photos: {}, details: [], options: [] };
+        let wrong = 0;
+        $("name-wrong").textContent = id ? "" : "Give the look a name with at least one letter.";
+        wrong += id ? 0 : 1;
+        for (const node of $("shots").children) brief.photos[node.dataset.key] = keep(node, node.dataset.key);
+        $("front-wrong").textContent = brief.photos.front ? "" : "Add a photo of the front.";
+        wrong += brief.photos.front ? 0 : 1;
+        [...$("extras").children].forEach((node, i) => { const saved = keep(node, `detail_${i + 1}`); if (saved) brief.details.push(saved); });
+        document.querySelectorAll("#options .option").forEach((node, i) => {
+          const part = node.querySelector(".part").value.trim();
+          node.querySelector(".part-wrong").textContent = part ? "" : "Say which part changes.";
+          const choices = [...node.querySelectorAll(".choice")].map((row, j) => ({
+            name: row.querySelector(".label").value.trim(),
+            note: row.querySelector(".note input").value.trim(),
+            photo: j ? keep(row.querySelector(".slot"), `option_${i + 1}_choice_${j + 1}`) : null,
+          }));
+          const named = choices.every((c) => c.name);
+          const shown = choices.slice(1).every((c) => c.photo || c.note);
+          node.querySelector(".choice-wrong").textContent = !named ? "Name every choice." : shown ? "" : "Give each new choice a photo or say what is different.";
+          wrong += (part ? 0 : 1) + (named && shown ? 0 : 1);
+          brief.options.push({ part, change: node.querySelector("input[type=radio]:checked").value, notes: node.querySelector(".notes").value.trim(), choices });
+        });
+        return { brief, files, wrong };
+      }
+
+      async function send(path, method, body) {
+        const answer = await fetch(path, { method, body, headers: { "x-look-inbox": "1" } });
+        if (!answer.ok) throw Object.assign(new Error("failed"), { status: answer.status });
+      }
+
+      async function save() {
+        const { brief, files, wrong } = read();
+        const status = $("status");
+        status.className = wrong ? "bad" : "";
+        status.textContent = wrong ? "A few things are missing above." : "";
+        if (wrong) return document.querySelector(".wrong:not(:empty)")?.scrollIntoView({ block: "center" });
+        $("save").disabled = true;
+        try {
+          await send(`/inbox/${brief.id}`, "POST");
+          for (const [i, [name, file]] of files.entries()) {
+            status.textContent = `Saving photo ${i + 1} of ${files.length}`;
+            await send(`/inbox/${brief.id}/${name}`, "PUT", file);
+          }
+          await send(`/inbox/${brief.id}/brief.json`, "PUT", JSON.stringify({ ...brief, saved: new Date().toISOString() }, null, 2));
+          $("done-line").textContent = `${brief.name} is in the studio inbox with ${files.length} ${files.length === 1 ? "photo" : "photos"}. It joins the Runway once the model is dressed and the look is built.`;
+          $("brief").hidden = $("bar").hidden = true;
+          $("done").hidden = false;
+          scrollTo(0, 0);
+        } catch (error) {
+          status.className = "bad";
+          status.textContent = error.status === 409 ? "A look with this name is already in the inbox. Change the name." : error.status === 413 ? "One photo is over 25 MB. Use a smaller one." : "Could not save. This page only saves on the studio computer.";
+        }
+        $("save").disabled = false;
+      }
+
+      for (const [key, name, hint] of SIDES) $("shots").append(slot(key, name, hint));
+      $("add-extra").addEventListener("click", () => { extras += 1; $("extras").append(slot("detail", `Detail ${extras}`, "")); count(); });
+      $("add-option").addEventListener("click", addOption);
+      $("save").addEventListener("click", save);
+      $("another").addEventListener("click", () => location.reload());
+      document.addEventListener("input", (event) => {
+        $("status").textContent = "";
+        const wrong = event.target.closest(".field")?.querySelector(".wrong") ?? event.target.closest(".option")?.querySelector(".choice-wrong");
+        if (wrong) wrong.textContent = "";
+      });
+      count();
+    </script>
+  </body>
+</html>

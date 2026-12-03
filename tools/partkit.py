@@ -1,15 +1,11 @@
-import json, os, sys
 import numpy as np, cv2
-from PIL import Image
 
-def rd(p): return np.asarray(Image.open(p).convert('RGBA')).astype(np.float32) / 255
-def wr(p, im): Image.fromarray((np.clip(im, 0, 1) * 255 + 0.5).astype(np.uint8), 'RGBA').save(p)
 def premul(im): o = im.copy(); o[..., :3] *= o[..., 3:4]; return o
 def unpremul(w):
     o = w.copy(); a = np.maximum(w[..., 3:4], 1e-6); o[..., :3] = np.clip(w[..., :3] / a, 0, 1); return o
 def disc(r): return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
 
-def zone(base, variant, rows, thr=0.09, grow=9, feather=5):
+def zone(base, variant, rows, thr=0.09, grow=14, feather=5):
     A, B = premul(base), premul(variant)
     d = cv2.GaussianBlur(np.abs(A - B).max(-1), (0, 0), 1.5)
     m = (d > thr).astype(np.uint8)
@@ -38,13 +34,3 @@ def split(base, variant, rows, **kw):
     r = dict(box=[round(xs.min() / W, 4), round(ys.min() / H, 4), round((xs.max() + 1) / W, 4), round((ys.max() + 1) / H, 4)],
              rest_err=round(float(np.abs(back - A).max()), 5), outside=round(float(np.abs(locked - A)[cover == 0].max()), 5), area=round(float(cover.mean()), 4))
     return unpremul(locked), cover, r
-
-def skin(im, tone):
-    lab = cv2.cvtColor((im[..., :3] * 255).astype(np.uint8), cv2.COLOR_RGB2LAB).astype(np.float32)
-    d = np.sqrt(((lab[..., 1:] - tone[1:]) ** 2).sum(-1) + ((lab[..., 0] - tone[0]) * 0.35) ** 2)
-    return (d < 16) & (im[..., 3] > 0.5)
-
-def rows_profile(im, cover, tone):
-    s = skin(im, tone) & (cover > 0)
-    solid = (im[..., 3] > 0.5) & (cover > 0)
-    return s.sum(1) / np.maximum(solid.sum(1), 1), solid.sum(1)

@@ -139,9 +139,10 @@ uniform vec4 uPart;
 uniform vec4 uPart2;
 uniform sampler2D uShapeA;
 uniform sampler2D uShapeB;
-uniform vec2 uShapeU;
-uniform float uTurn;
+uniform vec2 uTurn;
+uniform vec3 uFront;
 uniform vec2 uRelight;
+uniform float uShade;
 varying vec2 vPos;
 uniform vec4 uTint;
 uniform vec4 uMono;
@@ -155,30 +156,26 @@ vec4 tap(sampler2D t, vec2 uv, vec4 cell) {
 vec4 pick(sampler2D t, vec2 uv, vec4 cell) {
   if (uSmear <= 0.0) return tap(t, uv, cell);
   vec4 sum = vec4(0.0);
-  for (int i = 0; i < 7; i++) sum += tap(t, uv + vec2((float(i) / 3.0 - 1.0) * uSmear, 0.0), cell);
-  return sum / 7.0;
+  for (int i = 0; i < 11; i++) sum += tap(t, uv + vec2((float(i) / 5.0 - 1.0) * uSmear, 0.0), cell);
+  return sum / 11.0;
 }
-vec4 turned(sampler2D t, vec4 cell, vec2 span, vec2 shown, vec2 uv, float theta, out float seen) {
-  float xi = (uv.x - shown.x) / shown.y;
-  float inside = step(abs(xi), 1.0);
-  float phi = asin(clamp(xi, -1.0, 1.0)) - theta;
-  seen = clamp((1.5708 - abs(phi)) / 0.25, 0.0, 1.0) * inside;
-  float bent = span.x + span.y * sin(clamp(phi, -1.5708, 1.5708));
-  float straight = span.x + (uv.x - shown.x) * span.y / shown.y;
-  return pick(t, vec2(mix(straight, bent, inside), uv.y), cell);
-}
-vec3 relit(vec3 c, vec2 span, vec2 uv) {
-  float xi = clamp((uv.x - span.x) / span.y, -1.0, 1.0);
-  vec3 n = normalize(vec3(xi, 0.12, sqrt(max(1.0 - xi * xi, 0.0)) + 0.08));
-  vec3 key = normalize(vec3(-1.25, 1.35, 1.9));
-  float wrap = (dot(n, key) + 0.5) / 1.5;
-  float centre = (dot(normalize(vec3(0.0, 0.12, 1.08)), key) + 0.5) / 1.5;
-  vec3 l = toLinear(c) * mix(1.0, clamp(wrap / centre, 0.0, 1.25), uRelight.x);
-  float edge = 1.0 - n.z;
-  float rim = edge * edge * edge * smoothstep(0.0, 0.6, xi);
-  float gloss = pow(max(dot(n, normalize(key + vec3(0.0, 0.0, 1.0))), 0.0), 22.0);
-  l += uRelight.x * (0.22 * rim * vec3(0.86, 0.92, 1.0) + 0.1 * gloss * dot(l, LUMA));
-  return mix(c, toSrgb(max(l, 0.0)), smoothstep(uRelight.y, uRelight.y + 0.035, uv.y));
+vec3 relit(vec3 c, vec3 shape, vec2 uv, vec2 k) {
+  if (k.x <= 0.0 || uv.y <= k.y) return c;
+  vec2 xy = shape.rg * 2.0 - 1.0;
+  float nz = sqrt(max(1.0 - dot(xy, xy), 0.0));
+  const vec3 key = vec3(-0.5148, 0.3501, 0.7826);
+  float d = dot(vec3(xy, nz), key) - key.z;
+  float g = 0.95 + (d > 0.0 ? 3.3 * d / (1.0 + d) : 0.1 * d / (1.0 - 0.6 * d));
+  g *= mix(1.0, shape.b, 0.6);
+  vec3 lin = toLinear(max(c, 0.0));
+  float lum = dot(lin, LUMA);
+  vec3 lit = g >= 1.0 ? 1.0 - pow(1.0 - min(lin, vec3(1.0)), vec3(g)) : lin * g;
+  float away = clamp(-d, 0.0, 1.0);
+  lit *= mix(vec3(1.0), vec3(0.94, 0.97, 1.03), away * 0.6);
+  float edge = 1.0 - nz;
+  lit += lum * 0.1 * edge * edge * edge * away * vec3(0.7, 0.85, 1.0);
+  lit += lum * 0.04 * clamp(d / 0.22, 0.0, 1.0) * clamp(d / 0.22, 0.0, 1.0) * vec3(1.0, 0.95, 0.86);
+  return mix(c, toSrgb(max(lit, 0.0)), k.x * smoothstep(k.y, k.y + 0.032, uv.y));
 }
 float partMask(vec2 uv) {
   return smoothstep(0.35, 0.65, texture2D(uFlow, uv).a);
@@ -283,13 +280,17 @@ float swatchCover() {
 void main() {
   vec2 uv = vUv;
   if (uSquash.y != 1.0 && uv.y < uSquash.x) uv.y = uSquash.x - (uSquash.x - uv.y) * uSquash.y;
-  vec2 span = uRelight.x > 0.0 ? texture2D(uShapeA, vec2(uShapeU.x, uv.y)).rg : vec2(0.5, 0.25);
+  float lean = 0.0;
   vec4 result;
   if (uMode < 0.5) {
     vec4 a = pick(uA, uv, uCellA);
     result = vec4(paint(a, uRefPA, uRefMA, uv, 0.0) * a.a, a.a);
   } else if (uMode < 1.5) {
     float t = uT;
+    if (uFront.z > 0.0) {
+      float along = clamp((uv.y - uFront.x) / max(uFront.y - uFront.x, 0.001), 0.0, 1.0) + (noise(uv * 9.0) - 0.5) * 0.14;
+      t = clamp(uT * (1.0 + uFront.z) - along * uFront.z, 0.0, 1.0);
+    }
     float lo = 0.5 / 512.0;
     float hx = clamp(uv.x * 0.5, lo, 0.5 - lo);
     vec2 fab = (texture2D(uFlow, vec2(hx + uHalf.x, uv.y)).rg - 0.5) * uAmp;
@@ -301,6 +302,7 @@ void main() {
     float sa = (texture2D(uFlow, vec2(clamp(ua.x * 0.5, lo, 0.5 - lo) + uHalf.x, ua.y)).b - 0.5) * 0.12;
     float sb = (texture2D(uFlow, vec2(clamp(ub.x * 0.5, lo, 0.5 - lo) + uHalf.y, ub.y)).b - 0.5) * 0.12;
     float k = t * t * (3.0 - 2.0 * t);
+    lean = k;
     float wa = a.a * (1.0 - k);
     float wb = b.a * k;
     vec3 col = (paint(a, uRefPA, uRefMA, uv, 0.0) * wa + paint(b, uRefPB, uRefMB, uv, 1.0) * wb) / max(wa + wb, 0.0001);
@@ -332,32 +334,42 @@ void main() {
     if (uKind < 0.5) result = mix(hemPart(a, b, uv), b, uPart2.w);
     else if (uKind < 1.5) result = mix(doorPart(a, b, uv), b, uPart2.w);
     else result = zipPart(b, uv);
-  } else if (uMode < 4.5) {
-    vec2 spanA = texture2D(uShapeA, vec2(uShapeU.x, uv.y)).rg;
-    vec2 spanB = texture2D(uShapeB, vec2(uShapeU.y, uv.y)).rg;
-    span = mix(spanA, spanB, uTurn);
-    float seenA, seenB;
-    vec4 a = turned(uA, uCellA, spanA, span, uv, uTurn * 0.7854, seenA);
-    vec4 b = turned(uB, uCellB, spanB, span, uv, (uTurn - 1.0) * 0.7854, seenB);
-    float wa = (1.0 - uT) * (0.15 + 0.85 * seenA);
-    float wb = uT * (0.15 + 0.85 * seenB);
-    float sum = max(wa + wb, 0.0001);
-    vec3 col = (paint(a, uRefPA, uRefMA, uv, 0.0) * a.a * wa + paint(b, uRefPB, uRefMB, uv, 1.0) * b.a * wb) / sum;
-    result = vec4(col, (a.a * wa + b.a * wb) / sum);
+    lean = uT;
   } else {
-    vec4 a = pick(uA, uv, uCellA);
-    vec4 b = pick(uB, uv, uCellB);
-    vec3 col = paint(a, uRefPA, uRefMA, uv, 0.0) * a.a * (1.0 - uT) + paint(b, uRefPB, uRefMB, uv, 1.0) * b.a * uT;
-    result = vec4(col, a.a * (1.0 - uT) + b.a * uT);
+    float k = smoothstep(0.15, 0.85, uT);
+    vec2 ua = vec2(uTurn.x + (uv.x - uTurn.x) / (1.0 - uTurn.y * uT), uv.y);
+    vec2 ub = vec2(uTurn.x + (uv.x - uTurn.x) / (1.0 - uTurn.y * (1.0 - uT)), uv.y);
+    vec4 a = pick(uA, ua, uCellA);
+    vec4 b = pick(uB, ub, uCellB);
+    vec3 col = paint(a, uRefPA, uRefMA, uv, 0.0) * a.a * (1.0 - k) + paint(b, uRefPB, uRefMB, uv, 1.0) * b.a * k;
+    result = vec4(col, a.a * (1.0 - k) + b.a * k);
+    lean = k;
   }
-  if (uRelight.x > 0.0 && result.a > 0.003) result.rgb = relit(result.rgb / result.a, span, uv) * result.a;
+  if (uRelight.x > 0.0 && result.a > 0.003) {
+    vec2 q = clamp(uv, 0.0, 1.0);
+    vec3 shape = texture2D(uShapeA, uCellA.xy + q * uCellA.zw).rgb;
+    if (lean > 0.001) shape = mix(shape, texture2D(uShapeB, uCellB.xy + q * uCellB.zw).rgb, lean);
+    result.rgb = relit(result.rgb / result.a, shape, uv, uRelight) * result.a;
+  }
   if (uSweep > 0.5 && result.a > 0.003) {
     vec3 c = result.rgb / result.a;
     float grey = toSrgb(vec3(dot(toLinear(c), LUMA))).r;
     grey = clamp(0.5 + (grey - 0.5) * 1.1, 0.0, 1.0);
     result.rgb = mix(vec3(grey), c, swatchCover()) * result.a;
   }
+  if (uShade > 0.5) result *= swatchCover();
   gl_FragColor = vec4(result.rgb * uTint.rgb, result.a) * uTint.a * (1.0 - smoothstep(uFloor - 0.0015, uFloor + 0.0015, vPos.y));
+}`;
+
+const PASTE = `
+precision highp float;
+varying vec2 vUv;
+uniform sampler2D uA;
+uniform sampler2D uZone;
+uniform float uCut;
+void main() {
+  float zone = texture2D(uZone, vUv).a;
+  gl_FragColor = uCut > 0.5 ? vec4(zone) : texture2D(uA, vUv) * zone;
 }`;
 
 const STAGE_VERT = `#version 300 es
@@ -383,6 +395,7 @@ uniform vec4 uFill;
 uniform sampler2D uProd;
 uniform vec4 uExt;
 uniform vec4 uProdK;
+uniform vec4 uFigure;
 uniform vec3 uRing;
 uniform float uTime;
 
@@ -484,23 +497,50 @@ vec4 prod(vec2 at, float blur) {
   return s * edge.x * edge.y * uProdK.x;
 }
 float prodShadow(vec3 p, vec3 l) {
+  if (uFigure.x < 0.5) {
+    float s = 0.0;
+    for (int k = 0; k < 2; k++) {
+      float zb = (float(k) - 0.5) * uProdK.z;
+      float t = (zb - p.z) / l.z;
+      if (t > 0.0) {
+        vec3 h = p + l * t;
+        s = max(s, prod(vec2(h.x, -h.y), 0.006 + t * 0.085).a);
+      }
+    }
+    return 1.0 - 0.92 * s;
+  }
   float s = 0.0;
-  for (int k = 0; k < 2; k++) {
-    float zb = (float(k) - 0.5) * uProdK.z;
-    float t = (zb - p.z) / l.z;
-    if (t > 0.0) {
-      vec3 h = p + l * t;
-      s = max(s, prod(vec2(h.x, -h.y), 0.006 + t * 0.085).a);
+  float depth = max(abs(uProdK.z), 0.02);
+  if (abs(l.z) > 0.0001) {
+    for (int k = 0; k < 4; k++) {
+      float zb = (float(k) - 1.5) * depth * 0.5;
+      float t = (zb - p.z) / l.z;
+      if (t > 0.0) {
+        vec3 h = p + l * t;
+        float blur = (0.010 + t * 0.15) * (1.0 + max(uFigure.w, 0.0));
+        s = max(s, prod(vec2(h.x, -h.y), blur).a);
+      }
     }
   }
-  return 1.0 - 0.92 * s;
+  return 1.0 - uFigure.z * s;
 }
 float prodContact(vec3 p, vec3 n) {
   if (n.y < 0.6 || p.y < -0.01) return 1.0;
+  if (uFigure.x < 0.5) {
+    float dz = abs(p.z);
+    float a = prod(vec2(p.x, -0.012), 0.012 + dz * 0.6).a;
+    float grounded = 1.0 - clamp(-uProdK.y / 0.03, 0.0, 1.0);
+    return 1.0 - 0.6 * a * exp(-dz / (uProdK.z * 1.4 + 0.012)) * grounded;
+  }
   float dz = abs(p.z);
-  float a = prod(vec2(p.x, -0.012), 0.012 + dz * 0.6).a;
-  float grounded = 1.0 - clamp(-uProdK.y / 0.03, 0.0, 1.0);
-  return 1.0 - 0.6 * a * exp(-dz / (uProdK.z * 1.4 + 0.012)) * grounded;
+  float shoe = 0.018;
+  float radius = max(0.006 + dz * 0.12, 0.006);
+  float a = max(max(prod(vec2(p.x - shoe, -0.012), radius).a,
+                    prod(vec2(p.x, -0.012), radius).a),
+                prod(vec2(p.x + shoe, -0.012), radius).a);
+  float grounded = 1.0 - smoothstep(0.0, 0.03, max(-uProdK.y, 0.0));
+  float falloff = max(abs(uProdK.z) * 1.4 + 0.006, 0.006);
+  return 1.0 - uFigure.y * a * exp(-dz / falloff) * grounded;
 }
 
 vec3 keyLight(vec3 p, out vec3 l) {
@@ -534,9 +574,15 @@ vec3 lit(vec3 p, vec3 n, vec3 rd, vec3 albedo, bool onPlinth) {
       float tr = -p.z / r.z;
       if (tr > 0.0) {
         vec3 h = p + r * tr;
-        vec4 s = prod(vec2(h.x, -h.y), 0.003 + tr * 0.22);
-        float fres = 0.04 + 0.96 * pow(1.0 - max(dot(n, -rd), 0.0), 5.0);
-        col = mix(col, toLinear(s.rgb / max(s.a, 0.001)) * 0.9, s.a * fres * 0.5);
+        if (uFigure.x < 0.5) {
+          vec4 s = prod(vec2(h.x, -h.y), 0.003 + tr * 0.22);
+          float fres = 0.04 + 0.96 * pow(1.0 - max(dot(n, -rd), 0.0), 5.0);
+          col = mix(col, toLinear(s.rgb / max(s.a, 0.001)) * 0.9, s.a * fres * 0.5);
+        } else {
+          vec4 s = prod(vec2(h.x, -h.y), 0.002 + tr * 0.12);
+          float fres = 0.04 + 0.96 * pow(1.0 - max(dot(n, -rd), 0.0), 5.0);
+          col = mix(col, toLinear(s.rgb / max(s.a, 0.001)) * 0.9, s.a * fres * 0.68);
+        }
       }
     }
   }
@@ -637,12 +683,13 @@ function program(gl, vert, frag) {
 }
 
 const FULL = new Float32Array([-1, -1, 0, 0, 1, -1, 0, 0, -1, 1, 0, 0, 1, 1, 0, 0]);
+const SQUARE = new Float32Array([-1, -1, 0, 0, 1, -1, 1, 0, -1, 1, 0, 1, 1, 1, 1, 1]);
 
 export function createRenderer(canvas) {
   const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, premultipliedAlpha: true, powerPreference: "high-performance" });
   if (!gl) return null;
 
-  const programs = { strand: program(gl, VERT, STRAND), sprite: program(gl, VERT, SPRITE), stage: program(gl, STAGE_VERT, STAGE) };
+  const programs = { strand: program(gl, VERT, STRAND), sprite: program(gl, VERT, SPRITE), stage: program(gl, STAGE_VERT, STAGE), paste: program(gl, VERT, PASTE) };
   const buffer = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
   gl.enableVertexAttribArray(0);
@@ -655,6 +702,9 @@ export function createRenderer(canvas) {
   const blank = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, blank);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 0]));
+  const white = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, white);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
 
   const layer = { tex: gl.createTexture(), fbo: gl.createFramebuffer(), size: 0 };
   function sizeLayer(size) {
@@ -729,6 +779,7 @@ export function createRenderer(canvas) {
       gl.uniform4fv(u.uFill, set.fill);
       gl.uniform4fv(u.uExt, set.extent);
       gl.uniform4fv(u.uProdK, set.piece);
+      gl.uniform4fv(u.uFigure, set.figure);
       gl.uniform3fv(u.uRing, set.ring);
       gl.uniform1f(u.uTime, set.time);
       draw(FULL, 4);
@@ -746,56 +797,46 @@ export function createRenderer(canvas) {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, data ? gl.LINEAR : gl.LINEAR_MIPMAP_LINEAR);
       return tex;
     },
-    silhouette(image, cells) {
-      const wide = 256;
-      const tall = 192;
-      const board = document.createElement("canvas");
-      board.width = wide * cells.cols;
-      board.height = tall * cells.rows;
-      const ctx = board.getContext("2d", { willReadFrequently: true });
-      ctx.drawImage(image, 0, 0, board.width, board.height);
-      const alpha = ctx.getImageData(0, 0, board.width, board.height).data;
-      const count = cells.cols * cells.rows;
-      const spans = new Float32Array(count * tall * 2);
-      for (let cell = 0; cell < count; cell += 1) {
-        const x0 = (cell % cells.cols) * wide;
-        const y0 = Math.floor(cell / cells.cols) * tall;
-        const left = new Float32Array(tall);
-        const right = new Float32Array(tall);
-        for (let y = 0; y < tall; y += 1) {
-          const row = ((y0 + y) * board.width + x0) * 4 + 3;
-          let a = 0;
-          let b = wide - 1;
-          while (a < wide && alpha[row + a * 4] < 128) a += 1;
-          while (b > a && alpha[row + b * 4] < 128) b -= 1;
-          const empty = a >= wide;
-          left[y] = empty ? wide / 2 - 1 : a;
-          right[y] = empty ? wide / 2 + 1 : b + 1;
-        }
-        for (let y = 0; y < tall; y += 1) {
-          let l = 0;
-          let rr = 0;
-          let weight = 0;
-          for (let k = -5; k <= 5; k += 1) {
-            const at = Math.min(tall - 1, Math.max(0, y + k));
-            const w = Math.exp(-(k * k) / 10.6);
-            l += left[at] * w;
-            rr += right[at] * w;
-            weight += w;
-          }
-          const slot = (y * count + cell) * 2;
-          spans[slot] = (l + rr) / (2 * weight * wide);
-          spans[slot + 1] = Math.max((rr - l) / (2 * weight * wide), 0.004);
-        }
-      }
+    compose(base, layers, width, height, data) {
       const tex = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, count, tall, 0, gl.RG, gl.FLOAT, spans);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, data ? gl.LINEAR : gl.LINEAR_MIPMAP_LINEAR);
+      const target = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      gl.viewport(0, 0, width, height);
+      const before = view;
+      view = [1, 1, 0, 0];
+      const u = select("paste");
+      gl.uniform1i(u.uA, 0);
+      gl.uniform1i(u.uZone, 1);
+      const paste = (picture, zone, cut) => {
+        bind(0, picture);
+        bind(1, zone);
+        gl.uniform1f(u.uCut, cut);
+        draw(SQUARE, 4);
+      };
+      gl.disable(gl.BLEND);
+      paste(base, white, 0);
+      gl.enable(gl.BLEND);
+      for (const [picture, zone] of layers) {
+        gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
+        paste(picture, zone, 1);
+        gl.blendFunc(gl.ONE, gl.ONE);
+        paste(picture, zone, 0);
+      }
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.deleteFramebuffer(target);
+      view = before;
+      if (!data) {
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.generateMipmap(gl.TEXTURE_2D);
+      }
       return tex;
     },
     release(tex) {

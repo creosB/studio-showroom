@@ -8,7 +8,7 @@ export const ROOMS = [
   { id: "rings", name: "Rings", zoom: 1.75, plinth: [0.2, 0.13, 0.08, 0.007], shape: 1 },
   { id: "bracelets", name: "Bracelets", zoom: 1.9, plinth: [0.19, 0.19, 0.08, 0.008], shape: 0 },
   { id: "earrings", name: "Earrings", zoom: 1.7, plinth: [0.16, 0.16, 0.1, 0.008], shape: 0 },
-  { id: "runway", name: "Runway", zoom: 1.6, plinth: [0.3, 0.3, 0.06, 0.008], shape: 0, floor: 0.88, head: 0.12, ring: 1, turns: true },
+  { id: "runway", name: "Runway", zoom: 1.6, plinth: [0.3, 0.3, 0.06, 0.008], shape: 0, floor: 0.88, head: 0.12, ring: 1, turns: true, figure: [1, 0.9, 0.98, 0.72] },
 ];
 
 export const LEATHER = {
@@ -95,12 +95,11 @@ const fabric = (fallback) => swatches("colour", "Colour", FABRIC, Object.keys(FA
 
 function lookPiece(look) {
   const base = { room: "runway", depth: 0.1, id: look.id, name: look.name, short: look.short, line: look.line, price: look.price };
-  const rig = { type: "runway", id: look.id, size: RUNWAY_SIZE };
-  if (look.dye) return { ...base, tone: [FABRIC, "colour"], options: [fabric(look.dye)], rig: { ...rig, plate: look.plate, turn: look.turn, dye: "colour" } };
-  if (!look.option) return { ...base, paper: look.paper, options: [], rig: { ...rig, plate: look.plate, turn: look.turn, cards: look.cards.map(swatch) } };
-  const { key, label, values } = look.option;
-  const part = { key, from: values[0][0], to: values[1][0], motion: look.motion };
-  return { ...base, paper: look.paper, options: [choices(key, label, part.from, values)], rig: { ...rig, plates: look.plates, turns: look.turns, part, cards: look.cards.map(swatch) } };
+  const options = look.options.map((o) => choices(o.key, o.label, o.values[0][0], o.values));
+  const parts = look.options.map((o) => ({ key: o.key, from: o.values[0][0], to: o.values[1][0], plates: o.plates, turns: o.turns, motion: o.motion }));
+  const rig = { type: "runway", id: look.id, size: RUNWAY_SIZE, plate: look.plate, turn: look.turn, parts };
+  if (look.dye) return { ...base, tone: [FABRIC, "colour"], options: [fabric(look.dye), ...options], rig: { ...rig, dye: "colour" } };
+  return { ...base, paper: look.paper, options, rig: { ...rig, cards: look.cards.map(swatch) } };
 }
 
 const LOOKS = RUNWAY.looks.map(lookPiece);

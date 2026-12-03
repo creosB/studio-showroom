@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>New runway look</title>
+<style>
+  :root { --paper: #f4f1ea; --ink: #1c1b19; --quiet: #6f6a60; --line: #dcd6c8; --well: #ebe6da; --mark: #1f49c7; --warm: #d0432b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 "DM Sans", system-ui, sans-serif; color: var(--ink); background: var(--paper); }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 400px; min-height: 100vh; }
+  .stage { position: relative; display: grid; place-items: center; padding: 28px; background: var(--well); }
+  .frame { position: relative; height: min(84vh, 900px); aspect-ratio: 2 / 3; border-radius: 18px; background: #fff; overflow: hidden; touch-action: none; }
+  .frame canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .frame.empty::after { content: "Drop the dressed pictures here"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--quiet); font-size: 17px; }
+  .guide { position: absolute; left: 0; right: 0; height: 22px; margin-top: -11px; cursor: ns-resize; }
+  .guide::before { content: ""; position: absolute; left: 0; right: 0; top: 10px; border-top: 2px solid var(--mark); }
+  .guide span, .rule span { position: absolute; padding: 1px 8px; border-radius: 999px; background: var(--mark); color: #fff; font-size: 12px; white-space: nowrap; }
+  .guide span { right: 10px; top: 0; }
+  .guide.zone::before { border-top-style: dashed; border-color: var(--warm); }
+  .guide.zone span { background: var(--warm); }
+  .rule { position: absolute; top: 0; bottom: 0; width: 22px; margin-left: -11px; cursor: ew-resize; }
+  .rule::before { content: ""; position: absolute; top: 0; bottom: 0; left: 10px; border-left: 2px solid var(--mark); }
+  .rule span { left: 16px; top: 10px; }
+  aside { display: flex; flex-direction: column; gap: 18px; padding: 28px 26px; overflow: auto; max-height: 100vh; }
+  h1 { margin: 0; font: 600 24px/1.1 "Epilogue", system-ui, sans-serif; letter-spacing: -0.01em; }
+  h2 { margin: 0 0 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--quiet); }
+  label { display: grid; gap: 4px; font-size: 13px; color: var(--quiet); }
+  input[type=text], input[type=number] { width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font: inherit; color: var(--ink); }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .slot { position: relative; aspect-ratio: 4 / 3; border: 1px dashed var(--line); border-radius: 10px; background: #fff center / contain no-repeat; display: grid; place-items: end center; font-size: 12px; color: var(--quiet); padding-bottom: 4px; cursor: pointer; }
+  .slot span { padding: 0 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.92); }
+  .slot.filled { border-style: solid; border-color: var(--ink); color: var(--ink); }
+  .kinds { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .kinds button, .act { padding: 9px 0; border: 1px solid var(--line); border-radius: 10px; background: #fff; font: inherit; cursor: pointer; }
+  .kinds button[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .cards { display: flex; gap: 8px; }
+  .cards input { width: 56px; height: 40px; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: none; }
+  .act { padding: 12px 16px; font-weight: 600; }
+  .act.main { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .act:disabled { opacity: 0.4; cursor: default; }
+  pre { margin: 0; padding: 12px; border-radius: 10px; background: var(--ink); color: #f4f1ea; font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
+  #note { min-height: 20px; margin: 0; font-size: 13px; color: var(--quiet); }
+  [hidden] { display: none !important; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } .frame { height: 70vh; } aside { max-height: none; } }
+</style>
+</head>
+<body>
+<main>
+  <section class="stage"><div class="frame empty" id="frame"><canvas id="view" width="512" height="768"></canvas></div></section>
+  <aside>
+    <h1>New runway look</h1>
+    <section>
+      <h2>Pictures</h2>
+      <div class="slots" id="slots"></div>
+      <input type="file" id="pick" accept="image/png,image/webp,image/jpeg" multiple hidden>
+    </section>
+    <section>
+      <h2>What can the customer change?</h2>
+      <div class="kinds" id="kinds"></div>
+    </section>
+    <section id="optionFields" hidden>
+      <div class="row">
+        <label>Option name<input type="text" id="label" placeholder="Trousers"></label>
+        <label>Starts as<input type="text" id="first" placeholder="Full"></label>
+      </div>
+      <label style="margin-top:10px">Changes to<input type="text" id="second" placeholder="Cropped"></label>
+    </section>
+    <section>
+      <h2>Card</h2>
+      <div class="row">
+        <label>Name<input type="text" id="name" placeholder="Eyelet Suit"></label>
+        <label>Price<input type="number" id="price" min="0" step="10" value="480"></label>
+      </div>
+      <label style="margin-top:10px">One line<input type="text" id="line" placeholder="Quilted grey leather with steel eyelets."></label>
+    </section>
+    <section id="cardColours">
+      <h2>Swatch cards</h2>
+      <div class="cards" id="cards"></div>
+    </section>
+    <div class="row">
+      <button class="act main" id="save" disabled>Save to looks folder</button>
+      <button class="act" id="download" disabled>Download look.json</button>
+    </div>
+    <p id="note"></p>
+    <pre id="command" hidden></pre>
+  </aside>
+</main>
+<script>
+const SLOTS = [["front", "Front"], ["turn_a", "Turn A"], ["turn_b", "Turn B"], ["alt_front", "2nd front"], ["alt_turn_a", "2nd turn A"], ["alt_turn_b", "2nd turn B"]];
+const KINDS = [["none", "Fixed"], ["dye", "Colour"], ["hem", "Length"], ["doors", "Opens"], ["zip", "Zip"]];
+const GUIDES = {
+  hem: [["top", "Piece starts", 0.6, "y"]],
+  doors: [["zoneTop", "Changes from", 0.13, "y", "zone"], ["zoneEnd", "Changes to", 0.5, "y", "zone"]],
+  zip: [["zoneTop", "Changes from", 0.13, "y", "zone"], ["zoneEnd", "Changes to", 0.5, "y", "zone"], ["centre", "Zip line", 0.5, "x"], ["shut", "Zipped up", 0.11, "y"], ["open", "Zip open", 0.51, "y"]],
+};
+const HEAD = 0.14;
+const $ = (id) => document.getElementById(id);
+const state = { kind: "none", files: {}, images: {}, marks: {}, cards: ["#8d9091", "#d3262a", "#e6a81e"], dye: "cobalt" };
+const round = (v, n = 3) => Math.round(v * 10 ** n) / 10 ** n;
+const needsSecond = () => ["hem", "doors", "zip"].includes(state.kind);
+
+function slotViews() {
+  $("slots").replaceChildren(...SLOTS.map(([key, text], i) => {
+    const el = document.createElement("div");
+    el.className = "slot" + (state.files[key] ? " filled" : "");
+    el.innerHTML = `<span>${text}</span>`;
+    el.hidden = i > 2 && !needsSecond();
+    if (state.images[key]) el.style.backgroundImage = `url(${state.images[key].src})`;
+    el.onclick = () => { $("pick").dataset.slot = key; $("pick").click(); };
+    return el;
+  }));
+}
+function kindViews() {
+  $("kinds").replaceChildren(...KINDS.map(([key, text]) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = text; b.setAttribute("aria-pressed", String(state.kind === key));
+    b.onclick = () => { state.kind = key; refresh(); };
+    return b;
+  }));
+}
+function cardViews() {
+  $("cardColours").hidden = state.kind === "dye";
+  $("cards").replaceChildren(...state.cards.map((colour, i) => {
+    const input = document.createElement("input");
+    input.type = "color"; input.value = colour; input.setAttribute("aria-label", `Card ${i + 1}`);
+    input.oninput = () => { state.cards[i] = input.value; };
+    return input;
+  }));
+}
+function guideViews() {
+  for (const old of $("frame").querySelectorAll(".guide, .rule")) old.remove();
+  if (!state.images.front) return;
+  for (const [key, text, start, axis, tone] of GUIDES[state.kind] || []) {
+    state.marks[key] ??= start;
+    const el = document.createElement("div");
+    el.className = (axis === "y" ? "guide" : "rule") + (tone ? " zone" : "");
+    el.dataset.key = key;
+    el.innerHTML = `<span>${text}</span>`;
+    const put = () => { el.style[axis === "y" ? "top" : "left"] = `${state.marks[key] * 100}%`; };
+    put();
+    el.onpointerdown = (down) => {
+      el.setPointerCapture(down.pointerId);
+      el.onpointermove = (move) => {
+        const box = $("frame").getBoundingClientRect();
+        const at = axis === "y" ? (move.clientY - box.top) / box.height : (move.clientX - box.left) / box.width;
+        state.marks[key] = round(Math.min(0.99, Math.max(0.01, at)));
+        put();
+      };
+      el.onpointerup = () => { el.onpointermove = null; };
+    };
+    $("frame").append(el);
+  }
+}
+function pixels(image, w = 256, h = 384) {
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const ctx = c.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(image, 0, 0, w, h);
+  return ctx.getImageData(0, 0, w, h).data;
+}
+function suggestZone() {
+  const { front, alt_front: alt } = state.images;
+  if (!front || !alt) return;
+  const a = pixels(front), b = pixels(alt);
+  const counts = [];
+  for (let y = Math.round(HEAD * 384); y < 384; y += 1) {
+    let n = 0;
+    for (let x = 0; x < 256; x += 1) {
+      const i = (y * 256 + x) * 4;
+      if (Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2]), Math.abs(a[i + 3] - b[i + 3])) > 48) n += 1;
+    }
+    counts.push([y / 384, n]);
+  }
+  const floor = Math.max(8, 0.35 * Math.max(...counts.map((c) => c[1])));
+  const rows = counts.filter((c) => c[1] >= floor).map((c) => c[0]);
+  if (!rows.length) return;
+  state.marks.zoneTop = round(Math.max(HEAD, rows[0] - 0.02));
+  state.marks.zoneEnd = round(Math.min(1, rows[rows.length - 1] + 0.02));
+}
+function suggestCards() {
+  if (!state.images.front) return;
+  const d = pixels(state.images.front, 128, 192);
+  const bins = new Map();
+  for (let y = Math.round(0.16 * 192); y < 0.95 * 192; y += 1) for (let x = 0; x < 128; x += 1) {
+    const i = (y * 128 + x) * 4;
+    const [r, g, b] = [d[i], d[i + 1], d[i + 2]];
+    if (d[i + 3] < 220) continue;
+    const skin = r > 120 && r > g + 12 && g > b + 8 && r - b < 110;
+    if (skin || Math.max(r, g, b) < 34) continue;
+    const key = (r >> 4) << 8 | (g >> 4) << 4 | (b >> 4);
+    const bin = bins.get(key) || { n: 0, r: 0, g: 0, b: 0 };
+    bin.n += 1; bin.r += r; bin.g += g; bin.b += b; bins.set(key, bin);
+  }
+  const ranked = [...bins.values()].sort((p, q) => q.n - p.n).map((v) => [v.r / v.n, v.g / v.n, v.b / v.n]);
+  const picked = [];
+  for (const c of ranked) {
+    if (picked.every((p) => Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]) > 70)) picked.push(c);
+    if (picked.length === 3) break;
+  }
+  picked.forEach((c, i) => { state.cards[i] = "#" + c.map((v) => Math.round(v).toString(16).padStart(2, "0")).join(""); });
+}
+function hueOf(hex) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  const l = Math.cbrt(0.4122 * r + 0.5363 * g + 0.0514 * b), m = Math.cbrt(0.2119 * r + 0.6807 * g + 0.1074 * b), s = Math.cbrt(0.0883 * r + 0.2817 * g + 0.63 * b);
+  const A = 1.9779985 * l - 2.4285922 * m + 0.4505937 * s, B = 0.0259040 * l + 0.7827718 * m - 0.8086758 * s;
+  return Math.round((Math.atan2(B, A) * 180 / Math.PI + 360) % 360);
+}
+const slug = (text) => text.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+function spec() {
+  const name = $("name").value.trim();
+  const short = name.split(/\s+/)[0] || "";
+  const out = { id: slug(short), name, short, line: $("line").value.trim(), price: Number($("price").value) || 0 };
+  if (state.kind === "dye") return { ...out, dye: state.dye };
+  Object.assign(out, { paper: [0.89, 0.035, hueOf(state.cards[0])], cards: [...state.cards] });
+  if (state.kind === "none") return out;
+  const m = state.marks;
+  const first = $("first").value.trim() || "First", second = $("second").value.trim() || "Second";
+  const marks = state.kind === "hem" ? { rows: [round(Math.max(HEAD, m.top - 0.04)), 1], top: m.top }
+    : state.kind === "doors" ? { rows: [m.zoneTop, m.zoneEnd] }
+    : { rows: [m.zoneTop, m.zoneEnd], centre: m.centre, teeth: [round(m.shut + 0.038), round(m.open - 0.102)], travel: [m.open, m.shut] };
+  out.option = { key: slug($("label").value) || "option", label: $("label").value.trim() || "Option", values: [[slug(first), first], [slug(second), second]], kind: state.kind, marks };
+  return out;
+}
+function missing() {
+  const need = ["front", "turn_a", "turn_b", ...(needsSecond() ? ["alt_front", "alt_turn_a", "alt_turn_b"] : [])].filter((k) => !state.files[k]);
+  if (need.length) return `Still needed: ${need.map((k) => SLOTS.find((s) => s[0] === k)[1]).join(", ")}.`;
+  if (!$("name").value.trim()) return "Give the look a name.";
+  return "";
+}
+function refresh() {
+  slotViews(); kindViews(); cardViews(); guideViews();
+  $("optionFields").hidden = !needsSecond();
+  $("frame").classList.toggle("empty", !state.images.front);
+  const ctx = $("view").getContext("2d");
+  ctx.clearRect(0, 0, 512, 768);
+  if (state.images.front) ctx.drawImage(state.images.front, 0, 0, 512, 768);
+  const gap = missing();
+  $("note").textContent = gap;
+  $("save").disabled = Boolean(gap) || !window.showDirectoryPicker;
+  $("download").disabled = !$("name").value.trim();
+}
+async function take(file, wanted) {
+  const stem = file.name.toLowerCase().replace(/\.[a-z]+$/, "");
+  const key = wanted || SLOTS.map((s) => s[0]).find((k) => stem === k) || SLOTS.map((s) => s[0]).find((k) => !state.files[k] && (needsSecond() || !k.startsWith("alt_")));
+  if (!key) return;
+  const image = new Image();
+  image.src = URL.createObjectURL(file);
+  await image.decode();
+  state.files[key] = file; state.images[key] = image;
+  if (key === "front") suggestCards();
+  if (key === "front" || key === "alt_front") suggestZone();
+}
+async function addFiles(files, wanted) {
+  for (const file of files) await take(file, files.length === 1 ? wanted : null);
+  refresh();
+}
+$("pick").onchange = (e) => { addFiles([...e.target.files], e.target.dataset.slot); e.target.value = ""; };
+document.addEventListener("dragover", (e) => e.preventDefault());
+document.addEventListener("drop", (e) => { e.preventDefault(); addFiles([...e.dataTransfer.files].filter((f) => f.type.startsWith("image/"))); });
+for (const id of ["name", "line", "price", "label", "first", "second"]) $(id).oninput = () => refresh();
+$("download").onclick = () => {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(spec(), null, 2)], { type: "application/json" }));
+  link.download = "look.json"; link.click();
+};
+$("save").onclick = async () => {
+  const look = spec();
+  const root = await window.showDirectoryPicker({ id: "looks", mode: "readwrite" });
+  const dir = await root.getDirectoryHandle(look.id, { create: true });
+  const write = async (name, data) => { const w = await (await dir.getFileHandle(name, { create: true })).createWritable(); await w.write(data); await w.close(); };
+  await write("look.json", JSON.stringify(look, null, 2));
+  for (const [key, file] of Object.entries(state.files)) if (needsSecond() || !key.startsWith("alt_")) await write(`${key}.png`, file);
+  $("note").textContent = `Saved ${look.id}. Build it with:`;
+  $("command").hidden = false;
+  $("command").textContent = `..\\fashion-study\\.venv\\Scripts\\python tools\\buildlook.py ..\\fashion-study\\looks\\${look.id}`;
+};
+window.intake = { state, spec, addFiles, refresh };
+refresh();
+</script>
+</body>
+</html>

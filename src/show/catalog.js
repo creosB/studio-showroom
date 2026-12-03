@@ -97,6 +97,7 @@ function lookPiece(look) {
   const base = { room: "runway", depth: 0.1, id: look.id, name: look.name, short: look.short, line: look.line, price: look.price };
   const rig = { type: "runway", id: look.id, size: RUNWAY_SIZE };
   if (look.dye) return { ...base, tone: [FABRIC, "colour"], options: [fabric(look.dye)], rig: { ...rig, plate: look.plate, turn: look.turn, dye: "colour" } };
+  if (!look.option) return { ...base, paper: look.paper, options: [], rig: { ...rig, plate: look.plate, turn: look.turn, cards: look.cards.map(swatch) } };
   const { key, label, values } = look.option;
   const part = { key, from: values[0][0], to: values[1][0], motion: look.motion };
   return { ...base, paper: look.paper, options: [choices(key, label, part.from, values)], rig: { ...rig, plates: look.plates, turns: look.turns, part, cards: look.cards.map(swatch) } };

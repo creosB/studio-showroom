@@ -1,5 +1,5 @@
 import { FLAPS, PLATES, RINGS } from "./assets";
-import { CORD, LEATHER, METAL, PEARL, STONE } from "./catalog";
+import { CORD, FABRIC, LEATHER, METAL, PEARL, STONE } from "./catalog";
 
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
 const ease = (t) => t * t * (3 - 2 * t);
@@ -715,7 +715,146 @@ class DropsRig {
   }
 }
 
-const TYPES = { plate: PlateRig, flap: FlapRig, sora: SoraRig, lune: LuneRig, tide: TideRig, trio: TrioRig, tether: TetherRig, hoops: HoopsRig, drops: DropsRig };
+const FIGURE = { pu: 0.4966, pv: 0.9896, tall: 0.9857, chin: 0.134 };
+const BODY = { zone: [FIGURE.chin, FIGURE.pv], dir: "down" };
+const GARMENT_DYE = [0.12, 0.96, 0.1, 0.07];
+const CARD = { wide: 0.435, tall: 0.39, margin: 0.014 };
+const CARDS = [
+  { up: 0.835, x: -0.024, tilt: -0.07 },
+  { up: 0.505, x: 0.03, tilt: 0.05 },
+  { up: 0.2, x: -0.015, tilt: -0.04 },
+];
+const RING_STEP = 5 / 36;
+
+const zoneWipe = (part) => ({ cx: 0.5, cy: 0.5, around: 0, range: 1, dir: part.dir === "up" ? [0, -1] : [0, 1], noise: 0.05, soft: 0.045 });
+const zoneBox = (part) => [0, part.zone[0], 1, part.zone[1]];
+
+class Outfit {
+  constructor(cfg, state) {
+    this.c = cfg;
+    this.part = cfg.part ? new Blend(state[cfg.part.key], cfg.part.dur ?? 0.9) : null;
+    this.P = cfg.dye ? new Tone(FABRIC[state[cfg.dye]]) : null;
+    this.cards = this.palette(state).map((colour) => new Tone(colour, 0.9));
+  }
+  palette(state) {
+    if (!this.c.dye) return this.c.cards;
+    const fabric = FABRIC[state[this.c.dye]];
+    return [fabric, fabric.tint, fabric.shade];
+  }
+  set(state, settle) {
+    const c = this.c;
+    if (this.part) {
+      if (settle) this.part = new Blend(state[c.part.key], c.part.dur ?? 0.9);
+      else this.part.set(state[c.part.key]);
+    }
+    this.P?.set(FABRIC[state[c.dye]]);
+    this.palette(state).forEach((colour, i) => this.cards[i].set(colour));
+  }
+  update(dt) {
+    this.part?.update(dt);
+    this.P?.update(dt);
+    for (const card of this.cards) card.update(dt);
+  }
+  plate() {
+    const s = this.part;
+    if (!s) return this.c.plate;
+    return this.c.plates[s.moving && s.t > 0.5 ? s.b : s.a];
+  }
+  colour() {
+    return this.P ? (this.P.t < 0.5 ? this.P.a : this.P.b) : null;
+  }
+  draw(pen, at, sweep) {
+    const c = this.c;
+    const look = { P: this.P, dyeP: GARMENT_DYE, sweep };
+    const s = this.part;
+    if (!s?.moving) return pen.plate(this.plate(), at, look);
+    const t = s.a === c.part.from ? ease(s.t) : 1 - ease(s.t);
+    return pen.wipe(c.plates[c.part.from], c.plates[c.part.to], t, zoneWipe(c.part), at, { ...look, box: zoneBox(c.part) });
+  }
+}
+
+class RunwayRig {
+  static needs(cfg) {
+    return ["plate:swatch", ...(cfg.part ? Object.values(cfg.plates) : [cfg.plate]).map((name) => `plate:${name}`)];
+  }
+  constructor(cfg, state) {
+    this.size = cfg.size;
+    this.tall = cfg.size * FIGURE.tall;
+    this.outfits = new Map([[cfg.id, new Outfit(cfg, state)]]);
+    this.worn = cfg.id;
+    this.look = new Blend(cfg.id, 1.7);
+    this.waiting = false;
+    this.arrive = -0.4;
+    this.ring = new Spring(0, 5.2, 0.62);
+    this.sweep = { rects: new Float32Array(12), turns: new Float32Array(3) };
+  }
+  wear(cfg, state) {
+    const known = this.outfits.get(cfg.id);
+    if (known) known.set(state, true);
+    else this.outfits.set(cfg.id, new Outfit(cfg, state));
+    if (cfg.id !== this.worn) this.ring.to += RING_STEP;
+    this.worn = cfg.id;
+    this.look.set(cfg.id);
+  }
+  set(state) {
+    this.outfits.get(this.worn).set(state, this.look.moving);
+  }
+  update(dt) {
+    if (!this.waiting) this.look.update(dt);
+    this.arrive = Math.min(1, this.arrive + dt / 0.95);
+    this.ring.update(dt);
+    for (const outfit of this.outfits.values()) outfit.update(dt);
+  }
+  focus() {
+    return { h: this.tall, w: this.size * 0.36 };
+  }
+  near() {
+    return { h: this.tall * 0.5, top: this.tall * 1.03 };
+  }
+  reach() {
+    return { w: this.size * 0.52, h: this.tall * 1.07 };
+  }
+  spin() {
+    return { turn: this.ring.x, blur: this.ring.v * 0.03 };
+  }
+  place(pen, outfit, shown) {
+    const { rects, turns } = this.sweep;
+    const k = this.tall;
+    const half = (CARD.tall * k) / 2;
+    const cards = CARDS.map((card, i) => {
+      const e = ease(clamp01(shown * (1 + 0.16 * i)));
+      const y = lerp(half + 0.004, -card.up * k, e);
+      const clear = -(y + half);
+      const settled = smooth(0, 0.1 * k, clear);
+      const turn = settled * (card.tilt + Math.sin(pen.time * 0.7 + i * 1.9) * 0.006 * pen.life);
+      const at = { x: card.x * k * settled, y: y + Math.sin(pen.time * 0.9 + i * 1.7) * 0.004 * k * settled * pen.life, size: CARD.wide * k, pu: 0.5, pv: 0.5, rot: turn };
+      const cut = clear >= 0 ? 1 : (half - y) / (2 * half);
+      const live = cut > 0.004;
+      rects.set(live ? [at.x, at.y, (CARD.wide * k) / 2 + CARD.margin, half + CARD.margin] : [0, 0, -1, -1], i * 4);
+      turns[i] = turn;
+      return { at, cut, live, tone: outfit.cards[i] };
+    });
+    for (const card of cards.reverse()) if (card.live) pen.plate("swatch", card.at, { P: card.tone, crop: [0, card.cut] });
+  }
+  draw(pen) {
+    const L = this.look;
+    const from = this.outfits.get(L.a);
+    const to = L.moving ? this.outfits.get(L.b) : null;
+    this.waiting = Boolean(to) && L.t === 0 && !pen.has(to.plate());
+    const here = ease(clamp01(this.arrive));
+    const leaving = to ? 1 - smooth(0, 0.46, L.t) : 1;
+    const coming = to ? smooth(0.56, 1, L.t) : 0;
+    if (coming > 0) this.place(pen, to, coming);
+    else this.place(pen, from, Math.min(here, leaving));
+
+    const at = { x: 0, y: 0, size: this.size, pu: FIGURE.pu, pv: FIGURE.pv };
+    if (!to) return from.draw(pen, at, this.sweep);
+    const split = { a: from.colour(), b: to.colour() };
+    return pen.wipe(from.plate(), to.plate(), smooth(0.14, 0.66, L.t), zoneWipe(BODY), at, { split, sweep: this.sweep, box: zoneBox(BODY) });
+  }
+}
+
+const TYPES = { runway: RunwayRig, plate: PlateRig, flap: FlapRig, sora: SoraRig, lune: LuneRig, tide: TideRig, trio: TrioRig, tether: TetherRig, hoops: HoopsRig, drops: DropsRig };
 
 export const needsOf = (piece) => TYPES[piece.rig.type].needs(piece.rig);
 export const createRig = (piece, state) => new TYPES[piece.rig.type](piece.rig, state);

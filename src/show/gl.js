@@ -22,8 +22,10 @@ attribute vec2 aPos;
 attribute vec2 aUv;
 uniform vec4 uView;
 varying vec2 vUv;
+varying vec2 vPos;
 void main() {
   vUv = aUv;
+  vPos = aPos;
   gl_Position = vec4(aPos.x * uView.x + uView.z, aPos.y * uView.y + uView.w, 0.0, 1.0);
 }`;
 
@@ -122,7 +124,12 @@ uniform vec4 uNative;
 uniform vec2 uCt;
 uniform vec4 uDyeP;
 uniform vec4 uDyeM;
-uniform vec2 uOn;
+uniform vec4 uOn;
+uniform float uSplit;
+uniform vec4 uCards[3];
+uniform float uCardRot[3];
+uniform float uSweep;
+varying vec2 vPos;
 uniform vec4 uTint;
 uniform vec4 uMono;
 uniform float uBias;
@@ -141,13 +148,14 @@ vec2 front(vec2 uv, vec4 dye, float t) {
   float lit = exp(-d * d) * step(0.002, t) * step(t, 0.998);
   return vec2(1.0 - smoothstep(e - s, e + s, f), lit);
 }
-vec3 recolor(vec3 c, vec3 refP, vec3 refM, vec2 uv) {
+vec3 recolor(vec3 c, vec3 refP, vec3 refM, vec2 uv, float side) {
   vec3 l0 = toLinear(c);
   vec3 l = l0;
-  float wP = uOn.x * smoothstep(0.03, 0.13, c.b - max(c.r, c.g));
-  float wM = uOn.y * smoothstep(0.04, 0.15, c.g - c.b) * smoothstep(-0.08, -0.01, c.r - c.g);
+  vec2 on = mix(uOn.xy, uOn.zw, side);
+  float wP = on.x * smoothstep(0.03, 0.13, c.b - max(c.r, c.g));
+  float wM = on.y * smoothstep(0.04, 0.15, c.g - c.b) * smoothstep(-0.08, -0.01, c.r - c.g);
   if (wP > 0.001) {
-    vec2 fr = front(uv, uDyeP, uCt.x);
+    vec2 fr = uSplit > 0.5 ? vec2(side, 0.0) : front(uv, uDyeP, uCt.x);
     vec3 target = mix(mix(uP0, refP, uNative.x), mix(uP1, refP, uNative.y), fr.x);
     float k = clamp((l0.b - l0.r) / max(refP.b - refP.r, 0.001), 0.0, 3.0);
     float kc = k < 1.0 ? k : 1.0 + (k - 1.0) * 0.4;
@@ -169,8 +177,18 @@ vec3 recolor(vec3 c, vec3 refP, vec3 refM, vec2 uv) {
   }
   return toSrgb(max(l, 0.0));
 }
-vec3 paint(vec4 s, vec3 refP, vec3 refM, vec2 uv) {
-  return s.a > 0.003 ? recolor(s.rgb / s.a, refP, refM, uv) : vec3(0.0);
+vec3 paint(vec4 s, vec3 refP, vec3 refM, vec2 uv, float side) {
+  return s.a > 0.003 ? recolor(s.rgb / s.a, refP, refM, uv, side) : vec3(0.0);
+}
+float swatchCover() {
+  float m = 0.0;
+  for (int i = 0; i < 3; i++) {
+    vec2 d = vPos - uCards[i].xy;
+    float c = cos(uCardRot[i]), s = sin(uCardRot[i]);
+    vec2 e = uCards[i].zw - abs(vec2(c * d.x + s * d.y, c * d.y - s * d.x));
+    m = max(m, smoothstep(-0.004, 0.014, min(e.x, e.y)));
+  }
+  return m;
 }
 void main() {
   vec2 uv = vUv;
@@ -178,7 +196,7 @@ void main() {
   vec4 result;
   if (uMode < 0.5) {
     vec4 a = pick(uA, uv);
-    result = vec4(paint(a, uRefPA, uRefMA, uv) * a.a, a.a);
+    result = vec4(paint(a, uRefPA, uRefMA, uv, 0.0) * a.a, a.a);
   } else if (uMode < 1.5) {
     float t = uT;
     float lo = 0.5 / 512.0;
@@ -194,7 +212,7 @@ void main() {
     float k = t * t * (3.0 - 2.0 * t);
     float wa = a.a * (1.0 - k);
     float wb = b.a * k;
-    vec3 col = (paint(a, uRefPA, uRefMA, uv) * wa + paint(b, uRefPB, uRefMB, uv) * wb) / max(wa + wb, 0.0001);
+    vec3 col = (paint(a, uRefPA, uRefMA, uv, 0.0) * wa + paint(b, uRefPB, uRefMB, uv, 1.0) * wb) / max(wa + wb, 0.0001);
     float shape = clamp(mix(sa, sb, k) / (1.5 * uPx) + 0.5, 0.0, 1.0);
     float differ = abs(a.a - b.a) * clamp(min(t, 1.0 - t) / 0.12, 0.0, 1.0);
     float alpha = mix(wa + wb, shape, differ);
@@ -210,12 +228,19 @@ void main() {
     float e = uT * (1.0 + 2.0 * s) - s;
     float sweep = 1.0 - smoothstep(e - s, e + s, f);
     float whole = uT * uT * (3.0 - 2.0 * uT);
-    float k = mix(sweep, whole, smoothstep(0.92, 1.08, f));
+    float before = 1.0 - smoothstep(-0.08 - 2.0 * s, -2.0 * s, f);
+    float k = mix(sweep, whole, max(smoothstep(0.92, 1.08, f), before));
     float d = (f - e) / (s * 1.2);
     float lit = exp(-d * d) * step(0.002, uT) * step(uT, 0.998) * step(f, 1.0);
-    vec3 col = paint(a, uRefPA, uRefMA, uv) * a.a * (1.0 - k) + paint(b, uRefPB, uRefMB, uv) * b.a * k;
+    vec3 col = paint(a, uRefPA, uRefMA, uv, 0.0) * a.a * (1.0 - k) + paint(b, uRefPB, uRefMB, uv, 1.0) * b.a * k;
     float alpha = a.a * (1.0 - k) + b.a * k;
     result = vec4(col + lit * 0.22 * alpha, alpha);
+  }
+  if (uSweep > 0.5 && result.a > 0.003) {
+    vec3 c = result.rgb / result.a;
+    float grey = toSrgb(vec3(dot(toLinear(c), LUMA))).r;
+    grey = clamp(0.5 + (grey - 0.5) * 1.1, 0.0, 1.0);
+    result.rgb = mix(vec3(grey), c, swatchCover()) * result.a;
   }
   gl_FragColor = vec4(result.rgb * uTint.rgb, result.a) * uTint.a;
 }`;
@@ -243,6 +268,7 @@ uniform vec4 uFill;
 uniform sampler2D uProd;
 uniform vec4 uExt;
 uniform vec4 uProdK;
+uniform vec3 uRing;
 uniform float uTime;
 
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
@@ -401,9 +427,25 @@ vec3 lit(vec3 p, vec3 n, vec3 rd, vec3 albedo, bool onPlinth) {
   }
   return col;
 }
+vec3 ringChip(float turn) {
+  float h = floor(turn * 36.0) / 36.0;
+  vec3 c = 0.5 + 0.5 * cos(6.2831853 * (h + vec3(0.0, 0.33, 0.67)));
+  return toLinear(mix(vec3(dot(c, LUMA)), c, 0.8) * 0.92);
+}
 vec3 plinthAt(vec3 p, vec3 rd) {
   vec3 n = plinthNormal(p);
-  return lit(p, n, rd, uPlinth * (0.97 + 0.06 * fbm(p.xz * 14.0 + p.y * 9.0)), true);
+  vec3 albedo = uPlinth * (0.97 + 0.06 * fbm(p.xz * 14.0 + p.y * 9.0));
+  if (uRing.y > 0.002 && abs(n.y) < 0.4) {
+    float turn = atan(p.z, p.x) / 6.2831853 + uRing.x;
+    vec3 chips = vec3(0.0);
+    for (int i = 0; i < 5; i++) chips += ringChip(turn + (float(i) - 2.0) * 0.25 * uRing.z) * 0.2;
+    float cell = fract(turn * 36.0);
+    float seam = mix(smoothstep(0.0, 0.08, cell) * smoothstep(1.0, 0.92, cell), 1.0, clamp(abs(uRing.z) * 50.0, 0.0, 1.0));
+    float v = -p.y / uPl.z;
+    float band = smoothstep(0.14, 0.22, v) * smoothstep(0.86, 0.78, v);
+    albedo = mix(albedo, chips, uRing.y * seam * band);
+  }
+  return lit(p, n, rd, albedo, true);
 }
 
 void main() {
@@ -572,6 +614,7 @@ export function createRenderer(canvas) {
       gl.uniform4fv(u.uFill, set.fill);
       gl.uniform4fv(u.uExt, set.extent);
       gl.uniform4fv(u.uProdK, set.piece);
+      gl.uniform3fv(u.uRing, set.ring);
       gl.uniform1f(u.uTime, set.time);
       draw(FULL, 4);
     },

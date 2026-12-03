@@ -93,7 +93,7 @@ export function createStage(canvas, hooks = {}) {
   let actors = [];
   let lead = null;
   const view = { s: 0, x: 0, y: 0, vs: 0, vx: 0, vy: 0, set: false };
-  const set = { plinth: null, shape: 0, wall: null, colour: null, dim: 1 };
+  const set = { plinth: null, shape: 0, wall: null, colour: null, dim: 1, ring: 0 };
   const quad = new Float32Array(16);
 
   const unit = () => Math.min(size.h, size.w / 0.8);
@@ -104,22 +104,33 @@ export function createStage(canvas, hooks = {}) {
     const focus = lead.rig ? lead.rig.focus() : { h: 0.3, w: 0.3 };
     const base = unit();
     const x = layout.fx * size.w;
+    const near = closer && lead.rig?.near?.();
+    if (near) {
+      const z = (size.h * 0.78) / near.h / base;
+      return { s: base * z, x, y: size.h * 0.1 + near.top * base * z };
+    }
     if (closer) {
       const tall = (size.h * 0.6) / focus.h / base;
       const broad = (size.w * 2 * layout.fx * 0.8) / focus.w / base;
       const z = clamp(Math.min(tall, broad), room.zoom * 1.12, 3.6);
       return { s: base * z, x, y: Math.min(size.h * 0.9, size.h * 0.5 + (focus.h / 2) * base * z) };
     }
-    const fit = (size.h * (layout.fy - layout.top)) / focus.h / base;
-    return { s: base * Math.min(room.zoom, fit), x, y: layout.fy * size.h };
+    const floor = room.floor ?? layout.fy;
+    const fit = (size.h * (floor - (room.head ?? layout.top))) / focus.h / base;
+    return { s: base * Math.min(room.zoom, fit), x, y: floor * size.h };
   }
 
   function place(pieceId, state) {
     const piece = pieceById[pieceId];
     const moved = !lead || lead.piece.room !== piece.room;
-    for (const actor of actors) if (actor.phase !== "out") actor.phase = "out";
     const needs = needsOf(piece);
     needs.forEach(want);
+    if (!moved && lead.phase !== "out" && lead.rig?.wear) {
+      Object.assign(lead, { piece, state: { ...state }, needs: [...new Set([...lead.needs, ...needs])] });
+      lead.rig.wear(piece.rig, state);
+      return;
+    }
+    for (const actor of actors) if (actor.phase !== "out") actor.phase = "out";
     lead = { piece, state: { ...state }, rig: null, needs, phase: "wait", p: 0, wait: moved ? 0.3 : 0.12, age: 0 };
     actors.push(lead);
     prune(new Set(actors.flatMap((a) => a.needs)));
@@ -163,6 +174,7 @@ export function createStage(canvas, hooks = {}) {
       const slow = 1 - Math.exp(-dt * pace * 2.6);
       for (let i = 0; i < 4; i += 1) set.plinth[i] += (room.plinth[i] - set.plinth[i]) * k;
       set.shape += (room.shape - set.shape) * k;
+      set.ring += ((room.ring ?? 0) - set.ring) * k;
       for (let i = 0; i < 3; i += 1) {
         set.wall[i] += (tone.wall[i] - set.wall[i]) * slow;
         set.colour[i] += (tone.plinth[i] - set.colour[i]) * slow;
@@ -204,14 +216,23 @@ export function createStage(canvas, hooks = {}) {
     gl.uniform3fv(u.uRefPB, rb.refP || ra.refP || NO_COLOUR);
     gl.uniform3fv(u.uRefMA, ra.refM || NO_COLOUR);
     gl.uniform3fv(u.uRefMB, rb.refM || ra.refM || NO_COLOUR);
-    const P = look.P && ra.refP ? look.P : null;
+    const split = look.split;
+    const P = !split && look.P && ra.refP ? look.P : null;
     const M = look.M && ra.refM ? look.M : null;
-    gl.uniform2f(u.uOn, P ? 1 : 0, M ? 1 : 0);
-    gl.uniform3fv(u.uP0, P ? P.a.lin : NO_COLOUR);
-    gl.uniform3fv(u.uP1, P ? P.b.lin : NO_COLOUR);
+    const from = split ? ra.refP && split.a : P?.a;
+    const to = split ? rb.refP && split.b : P?.b;
+    gl.uniform4f(u.uOn, from ? 1 : 0, M ? 1 : 0, to ? 1 : 0, M ? 1 : 0);
+    gl.uniform1f(u.uSplit, split ? 1 : 0);
+    gl.uniform3fv(u.uP0, from ? from.lin : NO_COLOUR);
+    gl.uniform3fv(u.uP1, to ? to.lin : NO_COLOUR);
     gl.uniform3fv(u.uM0, M ? M.a.lin : NO_COLOUR);
     gl.uniform3fv(u.uM1, M ? M.b.lin : NO_COLOUR);
-    gl.uniform4f(u.uNative, P?.a.native ? 1 : 0, P?.b.native ? 1 : 0, M?.a.native ? 1 : 0, M?.b.native ? 1 : 0);
+    gl.uniform4f(u.uNative, from?.native ? 1 : 0, to?.native ? 1 : 0, M?.a.native ? 1 : 0, M?.b.native ? 1 : 0);
+    gl.uniform1f(u.uSweep, look.sweep ? 1 : 0);
+    if (look.sweep) {
+      gl.uniform4fv(u["uCards[0]"], look.sweep.rects);
+      gl.uniform1fv(u["uCardRot[0]"], look.sweep.turns);
+    }
     gl.uniform2f(u.uCt, P ? ease(P.t) : 1, M ? ease(M.t) : 1);
     gl.uniform4fv(u.uDyeP, look.dyeP || DYE_LEATHER);
     gl.uniform4fv(u.uDyeM, look.dyeM || DYE_METAL);
@@ -266,6 +287,7 @@ export function createStage(canvas, hooks = {}) {
       time,
       life: calm ? 0 : 1,
       prop: set.colour,
+      has: (name) => Boolean(texOf(`plate:${name}`)),
       plate(name, at, look = {}) {
         const tex = texOf(`plate:${name}`);
         if (!tex) return;
@@ -390,6 +412,7 @@ export function createStage(canvas, hooks = {}) {
       r.beginLayer(256, extent);
       r.endLayer();
     }
+    const spin = lead.rig?.spin?.() ?? { turn: 0, blur: 0 };
     r.stage({
       cam: [view.x * ratio, view.y * ratio, 1 / (view.s * ratio)],
       eye: EYE,
@@ -399,6 +422,7 @@ export function createStage(canvas, hooks = {}) {
       wall: set.wall,
       plinthColour: set.colour,
       light: [LIGHT[0], LIGHT[1], LIGHT[2], 1.16 * set.dim],
+      ring: [spin.turn, set.ring, spin.blur],
       fill: [0.4, 0.16, 0.014, 0.1],
       extent: [extent.x0, extent.y0, 1 / extent.w, 1 / extent.h],
       piece,

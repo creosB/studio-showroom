@@ -7,6 +7,7 @@ export const ROOMS = [
   { id: "rings", name: "Rings", zoom: 1.75, plinth: [0.2, 0.13, 0.08, 0.007], shape: 1 },
   { id: "bracelets", name: "Bracelets", zoom: 1.9, plinth: [0.19, 0.19, 0.08, 0.008], shape: 0 },
   { id: "earrings", name: "Earrings", zoom: 1.7, plinth: [0.16, 0.16, 0.1, 0.008], shape: 0 },
+  { id: "runway", name: "Runway", zoom: 1.6, plinth: [0.3, 0.3, 0.06, 0.008], shape: 0, floor: 0.88, head: 0.12, ring: 1 },
 ];
 
 export const LEATHER = {
@@ -18,6 +19,17 @@ export const LEATHER = {
   cream: { name: "Cream", css: "oklch(0.923 0.035 83)", lin: [0.8796, 0.7758, 0.6038] },
   ink: { name: "Ink", css: "oklch(0.252 0.046 276)", lin: [0.0116, 0.0144, 0.0395] },
 };
+
+const toLin = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+const swatch = (hex) => ({ lin: [1, 3, 5].map((i) => toLin(parseInt(hex.slice(i, i + 2), 16) / 255)) });
+const mixLin = (a, b, t) => ({ lin: a.map((v, i) => v + (b[i] - v) * t) });
+
+export const FABRIC = Object.fromEntries(
+  ["cobalt", "tomato", "butter", "pistachio", "plaster", "ink"].map((id) => {
+    const { lin } = LEATHER[id];
+    return [id, { ...LEATHER[id], tint: mixLin(lin, [0.82, 0.8, 0.76], 0.6), shade: mixLin(lin, [0.02, 0.02, 0.03], 0.55) }];
+  }),
+);
 
 export const METAL = {
   gold: { name: "Gold", css: "oklch(0.814 0.103 81)", paper: [0.9, 0.05, 92], native: true, lin: [0.78, 0.5, 0.17], srgb: [0.86, 0.68, 0.34] },
@@ -77,7 +89,116 @@ const toteHeights = {
   long: (tote.box[3] - tote.box[1]) * TOTE,
 };
 
+const FLOOR = 0.9896;
+const RUNWAY = 0.94;
+const fabric = (fallback) => swatches("colour", "Colour", FABRIC, Object.keys(FABRIC), fallback);
+const look = (id, rig) => ({ type: "runway", id, size: RUNWAY, ...rig });
+
+const LOOKS = [
+  {
+    id: "eyelet",
+    paper: [0.885, 0.012, 250],
+    name: "Eyelet Suit",
+    short: "Eyelet",
+    line: "Quilted grey leather, steel eyelets and a few stray patches.",
+    price: 1280,
+    options: [choices("legs", "Trousers", "full", [["full", "Full"], ["crop", "Cropped"]])],
+    rig: look("eyelet", {
+      plates: { full: "look_eyelet", crop: "look_eyelet_crop" },
+      part: { key: "legs", from: "full", to: "crop", zone: [0.775, FLOOR], dir: "up" },
+      cards: [swatch("#8d9091"), swatch("#d3262a"), swatch("#e6a81e")],
+    }),
+  },
+  {
+    id: "bolt",
+    paper: [0.9, 0.04, 92],
+    name: "Bolt Jacket",
+    short: "Bolt",
+    line: "Sunflower leather with a red lightning lapel.",
+    price: 940,
+    options: [choices("jacket", "Jacket", "on", [["on", "On"], ["off", "Off"]])],
+    rig: look("bolt", {
+      plates: { on: "look_bolt", off: "look_bolt_off" },
+      part: { key: "jacket", from: "on", to: "off", zone: [0.135, 0.5], dir: "down" },
+      cards: [swatch("#f0b40c"), swatch("#d6221c"), swatch("#a8a9ad")],
+    }),
+  },
+  {
+    id: "strata",
+    paper: [0.895, 0.035, 70],
+    name: "Strata Knit",
+    short: "Strata",
+    line: "Three bands of boiled wool, cut wide at the cuff.",
+    price: 520,
+    options: [choices("below", "Below", "trousers", [["trousers", "Trousers"], ["skirt", "Mini skirt"]])],
+    rig: look("strata", {
+      plates: { trousers: "look_strata", skirt: "look_strata_skirt" },
+      part: { key: "below", from: "trousers", to: "skirt", zone: [0.565, FLOOR], dir: "up" },
+      cards: [swatch("#3a6630"), swatch("#e2a21c"), swatch("#c7531f")],
+    }),
+  },
+  {
+    id: "gulp",
+    paper: [0.89, 0.035, 125],
+    name: "Gulp Bomber",
+    short: "Gulp",
+    line: "A bomber that stares back, teeth and all.",
+    price: 760,
+    options: [choices("zip", "Zip", "open", [["open", "Open"], ["shut", "Zipped"]])],
+    rig: look("gulp", {
+      plates: { open: "look_gulp", shut: "look_gulp_shut" },
+      part: { key: "zip", from: "open", to: "shut", zone: [0.125, 0.41], dir: "up" },
+      cards: [swatch("#5b632f"), swatch("#16a8b6"), swatch("#c8292e")],
+    }),
+  },
+  {
+    id: "lotus",
+    paper: [0.9, 0.035, 8],
+    name: "Lotus Set",
+    short: "Lotus",
+    line: "Hand crochet, silk lotus blooms and a ruffled wrap skirt.",
+    price: 430,
+    options: [choices("skirt", "Skirt", "maxi", [["maxi", "Maxi"], ["mini", "Mini"]])],
+    rig: look("lotus", {
+      plates: { maxi: "look_lotus", mini: "look_lotus_mini" },
+      part: { key: "skirt", from: "maxi", to: "mini", zone: [0.525, FLOOR], dir: "up" },
+      cards: [swatch("#a9cf97"), swatch("#f2a9b6"), swatch("#de6b9c")],
+    }),
+  },
+  {
+    id: "bubble",
+    tone: [FABRIC, "colour"],
+    name: "Bubble Dress",
+    short: "Bubble",
+    line: "Taffeta that holds its own air, sleeve to hem.",
+    price: 690,
+    options: [fabric("cobalt")],
+    rig: look("bubble", { plate: "look_bubble", dye: "colour" }),
+  },
+  {
+    id: "fan",
+    tone: [FABRIC, "colour"],
+    name: "Fan Skirt",
+    short: "Fan",
+    line: "Knife pleats in satin under a borrowed white shirt.",
+    price: 480,
+    options: [fabric("tomato")],
+    rig: look("fan", { plate: "look_fan", dye: "colour" }),
+  },
+  {
+    id: "trench",
+    tone: [FABRIC, "colour"],
+    name: "Harbour Trench",
+    short: "Trench",
+    line: "Double breasted gabardine, storm flap, tall boots.",
+    price: 1150,
+    options: [fabric("butter")],
+    rig: look("trench", { plate: "look_trench", dye: "colour" }),
+  },
+].map((piece) => ({ room: "runway", depth: 0.1, ...piece }));
+
 export const PIECES = [
+  ...LOOKS,
   {
     id: "tote",
     tone: [LEATHER, "leather"],
@@ -393,6 +514,7 @@ function toneFrom(entry) {
 }
 
 export function toneOf(piece, state) {
+  if (piece.paper) return toneFrom(piece);
   const [set, key] = piece.tone;
   return toneFrom(set[state[key]] || METAL.gold);
 }

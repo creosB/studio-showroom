@@ -47,3 +47,18 @@ test("the bag counts an added piece", async ({ page }) => {
   await expect(page.getByText("Bag:").locator("xpath=following-sibling::span")).toHaveText("1");
   expect(problems).toEqual([]);
 });
+test("runway switches looks, options, and dye without errors", async ({ page }) => {
+  const problems = watch(page);
+  await page.goto("/");
+  await page.getByRole("radio", { name: "Runway", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Eyelet Suit" })).toBeVisible();
+  await page.getByRole("radio", { name: "Cropped", exact: true }).click();
+  await page.getByRole("radio", { name: "Bolt", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Bolt Jacket" })).toBeVisible();
+  await page.getByRole("radio", { name: "Off", exact: true }).click();
+  await page.getByRole("radio", { name: "Trench", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Harbour Trench" })).toBeVisible();
+  await page.getByRole("radio", { name: "Tomato", exact: true }).click();
+  await expect(page.getByRole("radio", { name: "Tomato", exact: true })).toBeChecked();
+  expect(problems).toEqual([]);
+});

@@ -1,0 +1,100 @@
+{
+  "model": {"id": "atelier-01", "pu": 0.4966, "pv": 0.9896, "tall": 0.9857, "chin": 0.134},
+  "looks": [
+    {
+      "id": "eyelet",
+      "name": "Eyelet Suit",
+      "short": "Eyelet",
+      "line": "Quilted grey leather, steel eyelets and a few stray patches.",
+      "price": 1280,
+      "paper": [0.885, 0.012, 250],
+      "cards": ["#8d9091", "#d3262a", "#e6a81e"],
+      "option": {"key": "legs", "label": "Trousers", "values": [["full", "Full"], ["crop", "Cropped"]]},
+      "plates": {"full": "look_eyelet", "crop": "look_eyelet_crop"},
+      "turns": {"full": "look_eyelet", "crop": "look_eyelet_crop"},
+      "motion": {"kind": "hem", "mask": "mask_eyelet", "top": 0.6, "long": 0.9512, "short": 0.7949}
+    },
+    {
+      "id": "bolt",
+      "name": "Bolt Jacket",
+      "short": "Bolt",
+      "line": "Sunflower leather with a red lightning lapel.",
+      "price": 940,
+      "paper": [0.9, 0.04, 92],
+      "cards": ["#f0b40c", "#d6221c", "#a8a9ad"],
+      "option": {"key": "jacket", "label": "Jacket", "values": [["on", "On"], ["off", "Off"]]},
+      "plates": {"on": "look_bolt", "off": "look_bolt_off"},
+      "turns": {"on": "look_bolt", "off": "look_bolt_off"},
+      "motion": {"kind": "doors", "mask": "mask_bolt", "centre": 0.5005, "half": 0.228, "pivot": 0.31, "depth": 0.22}
+    },
+    {
+      "id": "strata",
+      "name": "Strata Knit",
+      "short": "Strata",
+      "line": "Three bands of boiled wool, cut wide at the cuff.",
+      "price": 520,
+      "paper": [0.895, 0.035, 70],
+      "cards": ["#3a6630", "#e2a21c", "#c7531f"],
+      "option": {"key": "below", "label": "Below", "values": [["trousers", "Trousers"], ["skirt", "Mini skirt"]]},
+      "plates": {"trousers": "look_strata", "skirt": "look_strata_skirt"},
+      "turns": {"trousers": "look_strata", "skirt": "look_strata_skirt"},
+      "motion": {"kind": "hem", "mask": "mask_strata", "top": 0.42, "long": 0.9251, "short": 0.5742}
+    },
+    {
+      "id": "gulp",
+      "name": "Gulp Bomber",
+      "short": "Gulp",
+      "line": "A bomber that stares back, teeth and all.",
+      "price": 760,
+      "paper": [0.89, 0.035, 125],
+      "cards": ["#5b632f", "#16a8b6", "#c8292e"],
+      "option": {"key": "zip", "label": "Zip", "values": [["open", "Open"], ["shut", "Zipped"]]},
+      "plates": {"open": "look_gulp", "shut": "look_gulp_shut"},
+      "turns": {"open": "look_gulp", "shut": "look_gulp_shut"},
+      "motion": {"kind": "zip", "centre": 0.502, "gap": 0.045, "reach": 0.16, "notch": 0.07, "teeth": [0.15, 0.41], "travel": [0.512, 0.112]}
+    },
+    {
+      "id": "lotus",
+      "name": "Lotus Set",
+      "short": "Lotus",
+      "line": "Hand crochet, silk lotus blooms and a ruffled wrap skirt.",
+      "price": 430,
+      "paper": [0.9, 0.035, 8],
+      "cards": ["#a9cf97", "#f2a9b6", "#de6b9c"],
+      "option": {"key": "skirt", "label": "Skirt", "values": [["maxi", "Maxi"], ["mini", "Mini"]]},
+      "plates": {"maxi": "look_lotus", "mini": "look_lotus_mini"},
+      "turns": {"maxi": "look_lotus", "mini": "look_lotus_mini"},
+      "motion": {"kind": "hem", "mask": "mask_lotus", "top": 0.4, "long": 0.9082, "short": 0.5358}
+    },
+    {
+      "id": "bubble",
+      "name": "Bubble Dress",
+      "short": "Bubble",
+      "line": "Taffeta that holds its own air, sleeve to hem.",
+      "price": 690,
+      "dye": "cobalt",
+      "plate": "look_bubble",
+      "turn": "look_bubble"
+    },
+    {
+      "id": "fan",
+      "name": "Fan Skirt",
+      "short": "Fan",
+      "line": "Knife pleats in satin under a borrowed white shirt.",
+      "price": 480,
+      "dye": "tomato",
+      "plate": "look_fan",
+      "turn": "look_fan"
+    },
+    {
+      "id": "trench",
+      "name": "Harbour Trench",
+      "short": "Trench",
+      "line": "Double breasted gabardine, storm flap, tall boots.",
+      "price": 1150,
+      "dye": "butter",
+      "plate": "look_trench",
+      "turn": "look_trench"
+    }
+  ]
+}

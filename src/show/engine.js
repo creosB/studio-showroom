@@ -1,10 +1,15 @@
-import { FLOWS, PLATES, STRIPS } from "./assets";
+import { FLOWS, PLATES, STRIPS, TURNS } from "./assets";
 import { pieceById, piecesIn, roomById, toneOf } from "./catalog";
 import { createRenderer } from "./gl";
-import { createRig, needsOf } from "./rigs";
+import { createRig, lightNeedsOf, needsOf } from "./rigs";
 
-const LIMITS = { plate: 28, flow: 8, strip: 4 };
+const LIMITS = { plate: 30, flow: 8, strip: 4, turn: 4 };
+const SOURCES = { plate: PLATES, flow: FLOWS, strip: STRIPS, turn: TURNS };
+const WHOLE = [0, 0, 1, 1];
+const PART_KINDS = { hem: 0, doors: 1, zip: 2 };
 const NO_COLOUR = [0, 0, 0];
+const UNLIT = [0, 0];
+const LIGHT_IN_MS = 600;
 const DYE_LEATHER = [0.62, 0.38, 0.1, 0.09];
 const DYE_METAL = [0.7, 0.3, 0.04, 0.12];
 const EYE = [0, 0.25, 2.6];
@@ -53,13 +58,22 @@ export function createStage(canvas, hooks = {}) {
       return entry;
     }
     const [kind, name] = key.split(":");
-    const url = (kind === "plate" ? PLATES : kind === "flow" ? FLOWS : STRIPS)[name].url;
-    entry = { kind, tex: null, done: false, used: (stamp += 1) };
+    const source = SOURCES[kind]?.[name];
+    entry = { kind, tex: null, shape: null, since: 0, done: false, used: (stamp += 1) };
     store.set(key, entry);
-    loadImage(url)
+    if (!source) {
+      entry.error = `no ${kind} named ${name}`;
+      entry.done = true;
+      return entry;
+    }
+    loadImage(source.url)
       .then((img) => {
         if (dead || !store.has(key)) return;
         entry.tex = r.texture(img, { data: kind === "flow", repeat: kind === "strip" });
+        if (kind === "turn") {
+          entry.shape = r.silhouette(img, source);
+          entry.since = performance.now();
+        }
       })
       .catch((error) => {
         entry.error = String(error);
@@ -78,6 +92,7 @@ export function createStage(canvas, hooks = {}) {
       entries.sort((a, b) => a[1].used - b[1].used);
       for (let i = 0; i < total - LIMITS[kind] && i < entries.length; i += 1) {
         if (entries[i][1].tex) r.release(entries[i][1].tex);
+        if (entries[i][1].shape) r.release(entries[i][1].shape);
         store.delete(entries[i][0]);
       }
     }
@@ -126,8 +141,10 @@ export function createStage(canvas, hooks = {}) {
     const needs = needsOf(piece);
     needs.forEach(want);
     if (!moved && lead.phase !== "out" && lead.rig?.wear) {
+      const before = needsOf(lead.piece);
       Object.assign(lead, { piece, state: { ...state }, needs: [...new Set([...lead.needs, ...needs])] });
       lead.rig.wear(piece.rig, state);
+      prune(new Set([...before, ...needs]));
       return;
     }
     for (const actor of actors) if (actor.phase !== "out") actor.phase = "out";
@@ -158,7 +175,7 @@ export function createStage(canvas, hooks = {}) {
         actor.p = Math.min(1, actor.p + (dt * pace) / 0.7);
         if (actor.p >= 1) {
           actor.phase = "live";
-          if (actor === lead) piecesIn(actor.piece.room).forEach((p) => needsOf(p).forEach(want));
+          if (actor === lead) piecesIn(actor.piece.room).forEach((p) => lightNeedsOf(p).forEach(want));
         }
       } else if (actor.phase === "out") {
         actor.p = Math.max(0, actor.p - (dt * pace) / 0.22);
@@ -202,6 +219,16 @@ export function createStage(canvas, hooks = {}) {
     gl.uniform1i(u.uA, 0);
     gl.uniform1i(u.uB, 1);
     gl.uniform1i(u.uFlow, 2);
+    gl.uniform1i(u.uShapeA, 3);
+    gl.uniform1i(u.uShapeB, 4);
+    const shapeA = look.shapeA;
+    const shapeB = look.shapeB || shapeA;
+    r.bind(3, shapeA?.tex);
+    r.bind(4, shapeB?.tex);
+    gl.uniform2f(u.uShapeU, shapeA?.u ?? 0, shapeB?.u ?? 0);
+    gl.uniform1f(u.uTurn, look.turn || 0);
+    const lit = shapeA && look.lit ? look.lit : UNLIT;
+    gl.uniform2f(u.uRelight, lit[0] * (shapeA?.gain ?? 0), lit[1]);
     gl.uniform1f(u.uMode, mode);
     gl.uniform1f(u.uT, t);
     gl.uniform1f(u.uPx, px);
@@ -232,7 +259,12 @@ export function createStage(canvas, hooks = {}) {
     if (look.sweep) {
       gl.uniform4fv(u["uCards[0]"], look.sweep.rects);
       gl.uniform1fv(u["uCardRot[0]"], look.sweep.turns);
+      gl.uniform1fv(u["uCardOn[0]"], look.sweep.on);
     }
+    gl.uniform4fv(u.uCellA, look.cellA || WHOLE);
+    gl.uniform4fv(u.uCellB, look.cellB || WHOLE);
+    gl.uniform1f(u.uSmear, look.smear || 0);
+    gl.uniform1f(u.uFloor, look.floor ?? 1e6);
     gl.uniform2f(u.uCt, P ? ease(P.t) : 1, M ? ease(M.t) : 1);
     gl.uniform4fv(u.uDyeP, look.dyeP || DYE_LEATHER);
     gl.uniform4fv(u.uDyeM, look.dyeM || DYE_METAL);
@@ -283,11 +315,68 @@ export function createStage(canvas, hooks = {}) {
       }
       return out;
     }
+    function shapeOf(sheet, index = 0) {
+      const entry = sheet ? want(`turn:${sheet}`) : null;
+      if (!entry?.shape) return null;
+      const cells = TURNS[sheet].cols * TURNS[sheet].rows;
+      return { tex: entry.shape, u: (index + 0.5) / cells, gain: calm ? 1 : clamp((performance.now() - entry.since) / LIGHT_IN_MS, 0, 1) };
+    }
+    function source(view) {
+      const found = lookup(view);
+      return { ...found, shape: shapeOf(view.sheet, view.turn ? view.index : 0) };
+    }
+    function lookup(view) {
+      const meta = PLATES[view.plate];
+      if (!view.turn) return { tex: texOf(`plate:${view.plate}`), cell: WHOLE, meta };
+      const sheet = TURNS[view.turn];
+      const cell = [(view.index % sheet.cols) / sheet.cols, Math.floor(view.index / sheet.cols) / sheet.rows, 1 / sheet.cols, 1 / sheet.rows];
+      return { tex: texOf(`turn:${view.turn}`), cell, meta };
+    }
     return {
       time,
       life: calm ? 0 : 1,
       prop: set.colour,
       has: (name) => Boolean(texOf(`plate:${name}`)),
+      hasTurn: (name) => Boolean(texOf(`turn:${name}`)),
+      view(view, at, look = {}) {
+        const a = source(view);
+        if (!a.tex) return;
+        const px = corners(a.meta, at);
+        const u = r.select("sprite");
+        r.bind(0, a.tex);
+        spriteLook(u, a.meta, a.meta, { ...look, cellA: a.cell, shapeA: a.shape }, 0, 0, px);
+        r.draw(quad, 4);
+      },
+      blend(viewA, viewB, t, at, look = {}) {
+        const a = source(viewA);
+        const b = source(viewB);
+        if (!a.tex) return;
+        if (!b.tex) return this.view(viewA, at, look);
+        const px = corners(a.meta, at);
+        const u = r.select("sprite");
+        r.bind(0, a.tex);
+        r.bind(1, b.tex);
+        const round = a.shape && b.shape;
+        spriteLook(u, a.meta, b.meta, { ...look, cellA: a.cell, cellB: b.cell, shapeA: round ? a.shape : null, shapeB: b.shape }, round ? 4 : 5, t, px);
+        r.draw(quad, 4);
+      },
+      part(nameA, nameB, motion, pose, at, look = {}) {
+        const a = texOf(`plate:${nameA}`);
+        const b = texOf(`plate:${nameB}`);
+        const mask = motion.mask ? texOf(`plate:${motion.mask}`) : null;
+        if (!a) return;
+        if (!b || (motion.mask && !mask)) return this.plate(pose.t > 0.5 && b ? nameB : nameA, at, look);
+        const px = corners(PLATES[nameA], at);
+        const u = r.select("sprite");
+        r.bind(0, a);
+        r.bind(1, b);
+        r.bind(2, mask);
+        spriteLook(u, PLATES[nameA], PLATES[nameB], { ...look, shapeA: shapeOf(look.sheet) }, 3, pose.t, px);
+        gl.uniform1f(u.uKind, PART_KINDS[motion.kind]);
+        gl.uniform4fv(u.uPart, pose.part);
+        gl.uniform4fv(u.uPart2, pose.part2);
+        r.draw(quad, 4);
+      },
       plate(name, at, look = {}) {
         const tex = texOf(`plate:${name}`);
         if (!tex) return;
@@ -535,6 +624,15 @@ export function createStage(canvas, hooks = {}) {
     closer(on) {
       closer = on;
     },
+    turn(steps) {
+      lead?.rig?.turn?.(steps);
+    },
+    drag(turns) {
+      lead?.rig?.drag?.(turns);
+    },
+    release() {
+      lead?.rig?.release?.();
+    },
     advance(seconds) {
       advance(seconds);
       render();
@@ -548,13 +646,16 @@ export function createStage(canvas, hooks = {}) {
       sizeCanvas(size.w, size.h, size.dpr || 1);
     },
     info() {
-      return { quality, base: tuning.base, view: { ...view }, set: { ...set }, actors: actors.map((a) => [a.piece.id, a.phase, +a.p.toFixed(2)]), textures: store.size, size, canvas: [canvas.width, canvas.height], missing: [...store.entries()].filter(([, e]) => e.done && !e.tex).map(([key, e]) => [key, e.error]) };
+      return { quality, base: tuning.base, yaw: lead?.rig?.yaw?.x ?? null, view: { ...view }, set: { ...set }, actors: actors.map((a) => [a.piece.id, a.phase, +a.p.toFixed(2)]), textures: store.size, size, canvas: [canvas.width, canvas.height], missing: [...store.entries()].filter(([, e]) => e.done && !e.tex).map(([key, e]) => [key, e.error]) };
     },
     destroy() {
       dead = true;
       cancelAnimationFrame(raf);
       canvas.removeEventListener("webglcontextlost", onLost);
-      for (const entry of store.values()) if (entry.tex) r.release(entry.tex);
+      for (const entry of store.values()) {
+        if (entry.tex) r.release(entry.tex);
+        if (entry.shape) r.release(entry.shape);
+      }
       store.clear();
     },
   };

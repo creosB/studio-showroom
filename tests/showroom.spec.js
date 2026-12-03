@@ -47,6 +47,7 @@ test("the bag counts an added piece", async ({ page }) => {
   await expect(page.getByText("Bag:").locator("xpath=following-sibling::span")).toHaveText("1");
   expect(problems).toEqual([]);
 });
+
 test("runway switches looks, options, and dye without errors", async ({ page }) => {
   const problems = watch(page);
   await page.goto("/");
@@ -60,5 +61,21 @@ test("runway switches looks, options, and dye without errors", async ({ page }) 
   await expect(page.getByRole("heading", { name: "Harbour Trench" })).toBeVisible();
   await page.getByRole("radio", { name: "Tomato", exact: true }).click();
   await expect(page.getByRole("radio", { name: "Tomato", exact: true })).toBeChecked();
+  expect(problems).toEqual([]);
+});
+
+const yaw = (page) => page.evaluate(() => document.querySelector("canvas").stage.info().yaw);
+
+test("runway turns by eighths and faces front again for a part change", async ({ page }) => {
+  const problems = watch(page);
+  await page.goto("/");
+  await page.getByRole("radio", { name: "Runway", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Eyelet Suit" })).toBeVisible();
+  await expect.poll(() => yaw(page), { timeout: 20_000 }).toBeCloseTo(0, 2);
+  await page.getByRole("button", { name: "Turn right" }).click();
+  await page.getByRole("button", { name: "Turn right" }).click();
+  await expect.poll(() => yaw(page), { timeout: 10_000 }).toBeCloseTo(0.25, 2);
+  await page.getByRole("radio", { name: "Cropped", exact: true }).click();
+  await expect.poll(() => yaw(page), { timeout: 10_000 }).toBeCloseTo(0, 2);
   expect(problems).toEqual([]);
 });

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ShoppingBag, ZoomIn, ZoomOut } from "lucide-react";
+import { RotateCcw, RotateCw, ShoppingBag, ZoomIn, ZoomOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import PieceCard from "./PieceCard";
@@ -30,6 +30,20 @@ function Closer({ on, onToggle, labelled = false, className }) {
   );
 }
 
+function Turner({ onTurn, className }) {
+  const round = "pointer-events-auto size-10 rounded-full bg-paper px-0 text-foreground shadow-[0_10px_30px_-12px] shadow-shade/50 transition-transform hover:bg-well active:scale-[0.94]";
+  return (
+    <div className={cn("flex items-center gap-2", className)}>
+      <Button type="button" variant="secondary" aria-label="Turn left" onClick={() => onTurn(-1)} className={round}>
+        <RotateCcw aria-hidden />
+      </Button>
+      <Button type="button" variant="secondary" aria-label="Turn right" onClick={() => onTurn(1)} className={round}>
+        <RotateCw aria-hidden />
+      </Button>
+    </div>
+  );
+}
+
 export default function App() {
   const [pieceId, setPieceId] = useState(START);
   const [choices, setChoices] = useState(() => Object.fromEntries(PIECES.map((p) => [p.id, defaultsOf(p)])));
@@ -43,6 +57,7 @@ export default function App() {
   const probe = useRef(null);
   const card = useRef(null);
   const bagCount = useRef(null);
+  const stage = useRef(null);
 
   const piece = pieceById[pieceId];
   const room = roomById[piece.room];
@@ -83,7 +98,7 @@ export default function App() {
       <span ref={probe} aria-hidden className="pointer-events-none absolute hidden size-0 @4xl:block" />
 
       <div className="sticky top-0 z-20 h-[54dvh] min-h-80 shrink-0 @4xl:absolute @4xl:inset-0 @4xl:h-auto">
-        <Stage piece={piece} state={state} closer={closer} wide={wide} clear={clear} />
+        <Stage piece={piece} state={state} closer={closer} wide={wide} clear={clear} turns={Boolean(room.turns)} api={stage} />
 
         <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between gap-2 p-3 @4xl:p-6">
           <div className="pointer-events-auto flex h-12 items-center rounded-full bg-paper px-4 shadow-[0_10px_30px_-12px] shadow-shade/50">
@@ -104,8 +119,9 @@ export default function App() {
           </div>
         </div>
 
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 hidden p-6 @4xl:flex">
-          <Closer on={closer} onToggle={() => setCloser((on) => !on)} labelled className="h-10 px-4" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-2 p-3 @4xl:p-6">
+          <Closer on={closer} onToggle={() => setCloser((on) => !on)} labelled className="hidden h-10 px-4 @4xl:inline-flex" />
+          {room.turns && <Turner onTurn={(steps) => stage.current?.turn(steps)} />}
         </div>
       </div>
 

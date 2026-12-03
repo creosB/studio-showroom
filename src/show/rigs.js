@@ -1,5 +1,6 @@
 import { FLAPS, PLATES, RINGS } from "./assets";
 import { CORD, FABRIC, LEATHER, METAL, PEARL, STONE } from "./catalog";
+import RUNWAY from "./looks.json";
 
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
 const ease = (t) => t * t * (3 - 2 * t);
@@ -94,6 +95,10 @@ class Blend {
         this.dir = 1;
       }
     }
+  }
+  get goal() {
+    if (!this.moving) return this.a;
+    return this.next ?? (this.dir < 0 ? this.a : this.b);
   }
   weight(value) {
     if (!this.moving) return value === this.a ? 1 : 0;
@@ -715,93 +720,245 @@ class DropsRig {
   }
 }
 
-const FIGURE = { pu: 0.4966, pv: 0.9896, tall: 0.9857, chin: 0.134 };
-const BODY = { zone: [FIGURE.chin, FIGURE.pv], dir: "down" };
+const FIGURE = RUNWAY.model;
 const GARMENT_DYE = [0.12, 0.96, 0.1, 0.07];
-const CARD = { wide: 0.435, tall: 0.39, margin: 0.014 };
+const CARD = { wide: 0.47, tall: 0.423, margin: 0.012 };
 const CARDS = [
-  { up: 0.835, x: -0.024, tilt: -0.07 },
-  { up: 0.505, x: 0.03, tilt: 0.05 },
-  { up: 0.2, x: -0.015, tilt: -0.04 },
+  { up: 0.84, x: -0.03, tilt: -0.36 },
+  { up: 0.56, x: 0.035, tilt: 0.3 },
+  { up: 0.28, x: -0.02, tilt: -0.27 },
 ];
-const RING_STEP = 5 / 36;
+const STOPS = 8;
+const CHANGE = { dur: 1.9, leave: 0.26, spin: [0.14, 0.72], enter: 0.5, rise: 0.36, lag: 0.07 };
+const ARRIVE = { from: 0.75, turn: 0.85 };
+const UNSETTLE = 0.3;
+const LIT = [0.3, FIGURE.chin];
+const CHIPS = 36;
+const RING_FRONT = 0.25;
 
-const zoneWipe = (part) => ({ cx: 0.5, cy: 0.5, around: 0, range: 1, dir: part.dir === "up" ? [0, -1] : [0, 1], noise: 0.05, soft: 0.045 });
-const zoneBox = (part) => [0, part.zone[0], 1, part.zone[1]];
+const frac = (x) => x - Math.floor(x);
+const smoother = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+
+function chipFor(lin) {
+  const c = lin.map((v) => Math.max(0, v) ** (1 / 2.2));
+  const grey = (c[0] + c[1] + c[2]) / 3;
+  const chroma = Math.hypot(c[0] - grey, c[1] - grey, c[2] - grey);
+  if (chroma < 0.09) return null;
+  let best = 0;
+  let score = -Infinity;
+  for (let k = 0; k < CHIPS; k += 1) {
+    const chip = [0, 0.33, 0.67].map((shift) => 0.5 + 0.5 * Math.cos(2 * Math.PI * ((k + 0.5) / CHIPS + shift)));
+    const mid = (chip[0] + chip[1] + chip[2]) / 3;
+    const match = (chip[0] - mid) * (c[0] - grey) + (chip[1] - mid) * (c[1] - grey) + (chip[2] - mid) * (c[2] - grey);
+    if (match > score) [best, score] = [k, match];
+  }
+  return (best + 0.5) / CHIPS - RING_FRONT;
+}
 
 class Outfit {
   constructor(cfg, state) {
     this.c = cfg;
-    this.part = cfg.part ? new Blend(state[cfg.part.key], cfg.part.dur ?? 0.9) : null;
+    this.part = cfg.part ? new Blend(state[cfg.part.key], cfg.part.dur ?? 0.95) : null;
+    this.swing = cfg.part ? new Spring(this.pose(state), 8.5, 0.6) : null;
     this.P = cfg.dye ? new Tone(FABRIC[state[cfg.dye]]) : null;
     this.cards = this.palette(state).map((colour) => new Tone(colour, 0.9));
+  }
+  pose(state) {
+    return state[this.c.part.key] === this.c.part.to ? 1 : 0;
   }
   palette(state) {
     if (!this.c.dye) return this.c.cards;
     const fabric = FABRIC[state[this.c.dye]];
     return [fabric, fabric.tint, fabric.shade];
   }
+  moves(state) {
+    return Boolean(this.part) && state[this.c.part.key] !== this.part.goal;
+  }
   set(state, settle) {
     const c = this.c;
     if (this.part) {
-      if (settle) this.part = new Blend(state[c.part.key], c.part.dur ?? 0.9);
-      else this.part.set(state[c.part.key]);
+      if (settle) {
+        this.part = new Blend(state[c.part.key], c.part.dur ?? 0.95);
+        this.swing = new Spring(this.pose(state), 8.5, 0.6);
+      } else {
+        this.part.set(state[c.part.key]);
+      }
     }
-    this.P?.set(FABRIC[state[c.dye]]);
+    this.tint(state);
+  }
+  tint(state) {
+    this.P?.set(FABRIC[state[this.c.dye]]);
     this.palette(state).forEach((colour, i) => this.cards[i].set(colour));
   }
   update(dt) {
-    this.part?.update(dt);
+    const s = this.part;
+    if (s) {
+      s.update(dt);
+      const heading = s.moving && s.dir > 0 ? s.b : s.a;
+      const unsettling = s.moving && heading === this.c.part.from && (s.a === this.c.part.to ? s.t : 1 - s.t) < UNSETTLE * 0.8;
+      this.swing.to = unsettling ? 1 : this.pose({ [this.c.part.key]: heading });
+      this.swing.update(dt);
+    }
     this.P?.update(dt);
     for (const card of this.cards) card.update(dt);
   }
-  plate() {
+  get worn() {
     const s = this.part;
-    if (!s) return this.c.plate;
-    return this.c.plates[s.moving && s.t > 0.5 ? s.b : s.a];
+    if (!s) return null;
+    return s.moving && s.t > 0.5 ? s.b : s.a;
+  }
+  front() {
+    return this.part ? this.c.plates[this.worn] : this.c.plate;
+  }
+  sheet() {
+    return this.part ? this.c.turns[this.worn] : this.c.turn;
   }
   colour() {
     return this.P ? (this.P.t < 0.5 ? this.P.a : this.P.b) : null;
   }
-  draw(pen, at, sweep) {
+  lead() {
+    return this.P ? this.P.b.lin : this.c.cards[0].lin;
+  }
+  view(pen, index) {
+    const plate = this.front();
+    const sheet = this.sheet();
+    return index === 0 || !pen.hasTurn(sheet) ? { plate, sheet } : { plate, sheet, turn: sheet, index };
+  }
+  draw(pen, at, look) {
     const c = this.c;
-    const look = { P: this.P, dyeP: GARMENT_DYE, sweep };
+    const dressed = { P: this.P, dyeP: GARMENT_DYE, sheet: this.sheet(), ...look };
     const s = this.part;
-    if (!s?.moving) return pen.plate(this.plate(), at, look);
-    const t = s.a === c.part.from ? ease(s.t) : 1 - ease(s.t);
-    return pen.wipe(c.plates[c.part.from], c.plates[c.part.to], t, zoneWipe(c.part), at, { ...look, box: zoneBox(c.part) });
+    if (!s || !(s.moving || this.swing.busy)) return pen.view({ plate: this.front(), sheet: dressed.sheet }, at, dressed);
+    const m = c.part.motion;
+    const t = s.moving ? (s.a === c.part.from ? s.t : 1 - s.t) : this.pose({ [c.part.key]: s.a });
+    const closing = (s.moving && s.dir > 0 ? s.b : s.a) === c.part.to;
+    const settle = closing ? smooth(0.62, 0.92, t) : 1 - smooth(0, UNSETTLE, 1 - t);
+    const swing = this.swing.x;
+    const pose = { t, part: [0, 0, 0, 0], part2: [0, 0, 0, settle] };
+    if (m.kind === "hem") pose.part = [m.top, m.long, m.short, lerp(m.long, m.short, Math.min(1.03, Math.max(-0.04, swing)))];
+    else if (m.kind === "doors") {
+      pose.part = [m.centre, m.half, m.pivot, m.depth];
+      pose.part2[0] = 1.5 * clamp01(swing);
+    } else {
+      pose.part = [m.centre, m.gap, m.reach, lerp(m.travel[0], m.travel[1], ease(t))];
+      pose.part2 = [m.notch, m.teeth[0], m.teeth[1], settle];
+    }
+    return pen.part(c.plates[c.part.from], c.plates[c.part.to], m, pose, at, dressed);
   }
 }
 
 class RunwayRig {
+  static light(cfg) {
+    const fronts = cfg.part ? Object.values(cfg.plates) : [cfg.plate];
+    const mask = cfg.part?.motion.mask;
+    return ["plate:swatch", ...fronts.map((name) => `plate:${name}`), ...(mask ? [`plate:${mask}`] : [])];
+  }
   static needs(cfg) {
-    return ["plate:swatch", ...(cfg.part ? Object.values(cfg.plates) : [cfg.plate]).map((name) => `plate:${name}`)];
+    const sheets = cfg.part ? Object.values(cfg.turns) : [cfg.turn];
+    return [...RunwayRig.light(cfg), ...sheets.map((name) => `turn:${name}`)];
   }
   constructor(cfg, state) {
     this.size = cfg.size;
     this.tall = cfg.size * FIGURE.tall;
     this.outfits = new Map([[cfg.id, new Outfit(cfg, state)]]);
     this.worn = cfg.id;
-    this.look = new Blend(cfg.id, 1.7);
-    this.waiting = false;
+    this.look = new Blend(cfg.id, CHANGE.dur);
+    this.leg = "";
+    this.held = false;
+    this.patience = 0;
+    this.queued = null;
     this.arrive = -0.4;
-    this.ring = new Spring(0, 5.2, 0.62);
-    this.sweep = { rects: new Float32Array(12), turns: new Float32Array(3) };
+    this.yaw = new Spring(ARRIVE.from, 9, 0.85);
+    this.spinFrom = 0;
+    this.spinTo = 1;
+    this.rate = 0;
+    this.grip = false;
+    this.ring = new Spring(chipFor(this.outfits.get(cfg.id).lead()) ?? 0, 5.2, 0.62);
+    this.sweep = { rects: new Float32Array(12), turns: new Float32Array(3), on: new Float32Array(3) };
+  }
+  aimRing(outfit, least) {
+    const chip = chipFor(outfit.lead());
+    const from = this.ring.to + least;
+    this.ring.to = chip === null ? from + 5 / CHIPS : from + frac(chip - from);
   }
   wear(cfg, state) {
     const known = this.outfits.get(cfg.id);
     if (known) known.set(state, true);
     else this.outfits.set(cfg.id, new Outfit(cfg, state));
-    if (cfg.id !== this.worn) this.ring.to += RING_STEP;
+    if (cfg.id !== this.worn) this.aimRing(this.outfits.get(cfg.id), 0.3);
     this.worn = cfg.id;
+    this.queued = null;
     this.look.set(cfg.id);
   }
   set(state) {
-    this.outfits.get(this.worn).set(state, this.look.moving);
+    const outfit = this.outfits.get(this.worn);
+    const before = outfit.P?.b;
+    if (outfit.moves(state) && !this.fronting()) {
+      this.queued = state;
+      this.grip = false;
+      this.yaw.to = Math.round(this.yaw.to);
+      outfit.tint(state);
+    } else {
+      this.queued = null;
+      outfit.set(state, false);
+    }
+    if (outfit.P && outfit.P.b !== before) this.aimRing(outfit, 0);
+  }
+  fronting() {
+    return !this.look.moving && this.arrive >= ARRIVE.turn && Math.abs(this.yaw.x - Math.round(this.yaw.x)) < 0.004 && Math.abs(this.yaw.v) < 0.05;
+  }
+  turn(steps) {
+    if (this.look.moving || this.arrive < ARRIVE.turn) return;
+    this.grip = false;
+    this.yaw.to = Math.round(this.yaw.to * STOPS + steps) / STOPS;
+  }
+  drag(turns) {
+    if (this.look.moving || this.arrive < ARRIVE.turn) return;
+    if (!this.grip) this.yaw.to = this.yaw.x;
+    this.grip = true;
+    this.yaw.to += turns;
+  }
+  release() {
+    if (!this.grip) return;
+    this.grip = false;
+    this.yaw.to = Math.round(this.yaw.to * STOPS) / STOPS;
   }
   update(dt) {
-    if (!this.waiting) this.look.update(dt);
+    const L = this.look;
+    const before = this.yaw.x;
+    const stalled = this.held && L.moving && L.dir > 0 && L.t >= CHANGE.spin[0] - 0.02 && this.patience < 2;
+    this.patience = stalled ? this.patience + dt : 0;
+    if (!stalled) L.update(dt);
     this.arrive = Math.min(1, this.arrive + dt / 0.95);
+    const leg = L.moving ? `${L.a}>${L.b}` : "";
+    if (leg && leg !== this.leg) {
+      this.spinFrom = frac(this.yaw.x);
+      this.spinTo = this.spinFrom <= 0.375 ? 1 : 2;
+      this.grip = false;
+    }
+    this.leg = leg;
+    if (L.moving) {
+      this.yaw.x = lerp(this.spinFrom, this.spinTo, smoother(clamp01((L.t - CHANGE.spin[0]) / (CHANGE.spin[1] - CHANGE.spin[0]))));
+      this.yaw.to = this.yaw.x;
+      this.yaw.v = 0;
+    } else if (this.arrive < ARRIVE.turn) {
+      this.yaw.x = lerp(ARRIVE.from, 1, ease(clamp01(this.arrive / ARRIVE.turn)));
+      this.yaw.to = this.yaw.x;
+      this.yaw.v = 0;
+    } else {
+      this.yaw.update(dt);
+    }
+    this.rate = dt > 0 ? (this.yaw.x - before) / dt : 0;
+    const settled = Math.abs(this.yaw.to - this.yaw.x) < 0.006 && Math.abs(this.yaw.v) < 0.08;
+    if (!L.moving && !this.grip && this.arrive >= ARRIVE.turn && settled) {
+      this.yaw.x = frac(this.yaw.to + 0.0005) < 0.001 ? 0 : frac(this.yaw.to);
+      this.yaw.to = this.yaw.x;
+      this.yaw.v = 0;
+    }
+    if (this.queued && this.fronting()) {
+      this.outfits.get(this.worn).set(this.queued, false);
+      this.queued = null;
+    }
     this.ring.update(dt);
     for (const outfit of this.outfits.values()) outfit.update(dt);
   }
@@ -812,49 +969,65 @@ class RunwayRig {
     return { h: this.tall * 0.5, top: this.tall * 1.03 };
   }
   reach() {
-    return { w: this.size * 0.52, h: this.tall * 1.07 };
+    return { w: this.size * 0.62, h: this.tall * 1.2 };
   }
   spin() {
     return { turn: this.ring.x, blur: this.ring.v * 0.03 };
   }
-  place(pen, outfit, shown) {
-    const { rects, turns } = this.sweep;
+  place(pen, outfit, risen, left) {
+    const { rects, turns, on } = this.sweep;
     const k = this.tall;
     const half = (CARD.tall * k) / 2;
+    const sink = half + (CARD.wide * k) / 2 * 0.4;
     const cards = CARDS.map((card, i) => {
-      const e = ease(clamp01(shown * (1 + 0.16 * i)));
-      const y = lerp(half + 0.004, -card.up * k, e);
-      const clear = -(y + half);
-      const settled = smooth(0, 0.1 * k, clear);
-      const turn = settled * (card.tilt + Math.sin(pen.time * 0.7 + i * 1.9) * 0.006 * pen.life);
-      const at = { x: card.x * k * settled, y: y + Math.sin(pen.time * 0.9 + i * 1.7) * 0.004 * k * settled * pen.life, size: CARD.wide * k, pu: 0.5, pv: 0.5, rot: turn };
-      const cut = clear >= 0 ? 1 : (half - y) / (2 * half);
-      const live = cut > 0.004;
+      const up = ease(clamp01(risen * (1 + CHANGE.lag * 2) - CHANGE.lag * i));
+      const out = clamp01(left * (1 + CHANGE.lag * 2) - CHANGE.lag * i);
+      const gone = out * out;
+      const settled = smooth(0.35, 1, up);
+      const sway = pen.life * settled;
+      const rot = card.tilt * (0.45 + 0.55 * settled) + Math.sin(pen.time * 0.7 + i * 1.9) * 0.012 * sway - gone * card.tilt * 0.5;
+      const y = lerp(sink, -card.up * k, up) - gone * 0.42 * k + Math.sin(pen.time * 0.9 + i * 1.7) * 0.004 * k * sway;
+      const at = { x: card.x * k * settled, y, size: CARD.wide * k, pu: 0.5, pv: 0.5, rot };
+      const alpha = 1 - smooth(0.45, 1, out);
+      const live = up > 0.001 && alpha > 0.004;
       rects.set(live ? [at.x, at.y, (CARD.wide * k) / 2 + CARD.margin, half + CARD.margin] : [0, 0, -1, -1], i * 4);
-      turns[i] = turn;
-      return { at, cut, live, tone: outfit.cards[i] };
+      turns[i] = rot;
+      on[i] = live ? alpha : 0;
+      const blur = 3.2 * Math.max(out > 0 ? Math.min(1, out * 2.5) : 0, Math.sin(Math.PI * up) * (up < 1 ? 1 : 0));
+      return { at, alpha, blur, live, tone: outfit.cards[i] };
     });
-    for (const card of cards.reverse()) if (card.live) pen.plate("swatch", card.at, { P: card.tone, crop: [0, card.cut] });
+    for (const card of cards.reverse()) if (card.live) pen.plate("swatch", card.at, { P: card.tone, alpha: card.alpha, blur: card.blur, floor: 0 });
   }
   draw(pen) {
     const L = this.look;
     const from = this.outfits.get(L.a);
     const to = L.moving ? this.outfits.get(L.b) : null;
-    this.waiting = Boolean(to) && L.t === 0 && !pen.has(to.plate());
-    const here = ease(clamp01(this.arrive));
-    const leaving = to ? 1 - smooth(0, 0.46, L.t) : 1;
-    const coming = to ? smooth(0.56, 1, L.t) : 0;
-    if (coming > 0) this.place(pen, to, coming);
-    else this.place(pen, from, Math.min(here, leaving));
+    this.held = Boolean(to) && !(pen.hasTurn(from.sheet()) && pen.hasTurn(to.sheet()));
+    const here = clamp01(this.arrive);
+    if (to && L.t >= CHANGE.enter) this.place(pen, to, (L.t - CHANGE.enter) / CHANGE.rise, 0);
+    else this.place(pen, from, here, to ? L.t / CHANGE.leave : 0);
 
     const at = { x: 0, y: 0, size: this.size, pu: FIGURE.pu, pv: FIGURE.pv };
-    if (!to) return from.draw(pen, at, this.sweep);
-    const split = { a: from.colour(), b: to.colour() };
-    return pen.wipe(from.plate(), to.plate(), smooth(0.14, 0.66, L.t), zoneWipe(BODY), at, { split, sweep: this.sweep, box: zoneBox(BODY) });
+    const turned = this.yaw.x * STOPS;
+    const stop = Math.floor(turned + 0.0005);
+    const cell = (index) => ((index % STOPS) + STOPS) % STOPS;
+    const between = Math.max(0, turned - stop);
+    const swap = to ? this.spinTo * STOPS - STOPS / 2 : Infinity;
+    const wearer = (index) => (index >= swap ? to : from);
+    const look = { sweep: this.sweep, smear: Math.min(0.07, Math.abs(this.rate) * 0.034), lit: LIT };
+    if (between < 0.001) {
+      const outfit = wearer(stop);
+      if (cell(stop) === 0) return outfit.draw(pen, at, look);
+      return pen.view(outfit.view(pen, cell(stop)), at, { P: outfit.P, dyeP: GARMENT_DYE, ...look });
+    }
+    const a = wearer(stop);
+    const b = wearer(stop + 1);
+    return pen.blend(a.view(pen, cell(stop)), b.view(pen, cell(stop + 1)), smooth(0.3, 0.7, between), at, { split: { a: a.colour(), b: b.colour() }, turn: between, ...look });
   }
 }
 
 const TYPES = { runway: RunwayRig, plate: PlateRig, flap: FlapRig, sora: SoraRig, lune: LuneRig, tide: TideRig, trio: TrioRig, tether: TetherRig, hoops: HoopsRig, drops: DropsRig };
 
 export const needsOf = (piece) => TYPES[piece.rig.type].needs(piece.rig);
+export const lightNeedsOf = (piece) => (TYPES[piece.rig.type].light ?? TYPES[piece.rig.type].needs)(piece.rig);
 export const createRig = (piece, state) => new TYPES[piece.rig.type](piece.rig, state);

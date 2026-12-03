@@ -1,3 +1,5 @@
+import { statSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 
 function watch(page) {
@@ -48,6 +50,17 @@ test("the bag counts an added piece", async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
+const FIXTURE = "fixturecoat";
+
+test.beforeEach(async ({ page }, testInfo) => {
+  const own = FIXTURE + testInfo.project.name;
+  await page.route("**/inbox", async (route) => {
+    const answer = await route.fetch();
+    const found = await answer.json();
+    await route.fulfill({ response: answer, json: { ...found, looks: found.looks.filter((look) => !look.id.startsWith(FIXTURE) || look.id.startsWith(own)) } });
+  });
+});
+
 const stage = (page, act, value) => page.evaluate(([act, value]) => document.querySelector("canvas").stage[act](value), [act, value]);
 
 async function holdClock(page) {
@@ -77,29 +90,30 @@ test("runway switches looks, options, and dye without errors", async ({ page }) 
   const problems = watch(page);
   await openRunway(page);
   await page.getByRole("radio", { name: "Cropped", exact: true }).click();
-  await stage(page, "advance", 2);
+  await stage(page, "advance", 2.5);
   await page.getByRole("radio", { name: "Bolt", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Bolt Jacket" })).toBeVisible();
-  await stage(page, "advance", 1.2);
+  await stage(page, "advance", 2);
   await stage(page, "advance", 2);
   await page.getByRole("radio", { name: "Off", exact: true }).click();
-  await stage(page, "advance", 0.6);
+  await stage(page, "advance", 1);
   await stage(page, "advance", 2);
   await page.getByRole("radio", { name: "Trench", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Harbour Trench" })).toBeVisible();
-  await stage(page, "advance", 3);
+  await stage(page, "advance", 4);
   await page.getByRole("radio", { name: "Tomato", exact: true }).click();
   await expect(page.getByRole("radio", { name: "Tomato", exact: true })).toBeChecked();
   expect(await missingAfter(page, 2)).toEqual([]);
   expect(problems).toEqual([]);
 });
 
-test("runway turns by eighths and faces front again for a part change", async ({ page }) => {
+test("runway turns by eighths with a sharp head and faces front again for a part change", async ({ page }) => {
   const problems = watch(page);
   await openRunway(page);
   await page.getByRole("button", { name: "Turn right" }).click();
   await page.getByRole("button", { name: "Turn right" }).click();
   await expect.poll(() => yawAfter(page, 0.5), { timeout: 10_000 }).toBeCloseTo(0.25, 2);
+  await expect.poll(async () => (await stage(page, "info")).heads, { timeout: 10_000 }).toBeGreaterThan(0);
   await page.getByRole("radio", { name: "Cropped", exact: true }).click();
   await expect.poll(() => yawAfter(page, 0.5), { timeout: 10_000 }).toBeCloseTo(0, 2);
   expect(problems).toEqual([]);
@@ -109,14 +123,30 @@ test("runway stacks two options on one look", async ({ page }) => {
   const problems = watch(page);
   await openRunway(page);
   await page.getByRole("radio", { name: "Cropped", exact: true }).click();
-  await stage(page, "advance", 0.6);
+  await stage(page, "advance", 1);
   await page.getByRole("radio", { name: "Off", exact: true }).click();
-  await stage(page, "advance", 0.6);
+  await stage(page, "advance", 1);
   await expect(page.getByRole("radio", { name: "Cropped", exact: true })).toBeChecked();
   await expect(page.getByRole("radio", { name: "Off", exact: true })).toBeChecked();
-  await stage(page, "advance", 2);
+  await stage(page, "advance", 3);
   await page.getByRole("button", { name: "Turn right" }).click();
   await expect.poll(() => yawAfter(page, 0.5), { timeout: 10_000 }).toBeCloseTo(0.125, 2);
+  expect(await missingAfter(page, 1)).toEqual([]);
+  expect(problems).toEqual([]);
+});
+
+test("she strikes a pose, and a part change stands her up again", async ({ page }) => {
+  const problems = watch(page);
+  await openRunway(page);
+  await page.getByRole("radio", { name: "Hip", exact: true }).click();
+  await expect(page.getByRole("radio", { name: "Hip", exact: true })).toBeChecked();
+  await expect.poll(async () => (await stage(page, "advance", 0.5), (await stage(page, "info")).pose), { timeout: 15_000 }).toBe("hip");
+  await page.getByRole("radio", { name: "Cropped", exact: true }).click();
+  await expect(page.getByRole("radio", { name: "Stand", exact: true })).toBeChecked();
+  await expect.poll(async () => (await stage(page, "advance", 0.5), (await stage(page, "info")).pose), { timeout: 15_000 }).toBe("stand");
+  await page.getByRole("radio", { name: "Walk", exact: true }).click();
+  await expect(page.getByRole("radio", { name: "Full", exact: true })).toBeChecked();
+  await expect.poll(async () => (await stage(page, "advance", 0.5), (await stage(page, "info")).pose), { timeout: 15_000 }).toBe("walk");
   expect(await missingAfter(page, 1)).toEqual([]);
   expect(problems).toEqual([]);
 });
@@ -131,5 +161,54 @@ test("the designer brief opens from the runway and asks for what is missing", as
   await expect(page.getByText("Add a photo of the front.")).toBeVisible();
   expect((await request.get("/inbox")).status()).toBe(200);
   expect((await request.post("/inbox/sample")).status()).toBe(400);
+  expect(problems).toEqual([]);
+});
+
+const photo = (side) => fileURLToPath(new URL(`./fixtures/coat_${side}.jpg`, import.meta.url));
+const INBOX = { "x-look-inbox": "1" };
+
+test("a designer's photos upload and wait on the runway as in fitting", async ({ page, request }, testInfo) => {
+  const problems = watch(page);
+  const name = `Fixture Coat ${testInfo.project.name} ${Date.now().toString(36)}`;
+  const id = name.toLowerCase().replace(/[^a-z0-9]/g, "");
+  await page.goto("/new-look");
+  await page.getByLabel("Name", { exact: true }).fill(name);
+  await page.getByLabel("Price in dollars").fill("940");
+  await page.getByLabel("One line about it").fill("Felted wool in hot peony.");
+  const slots = page.locator("#shots input[type=file]");
+  for (const [i, side] of ["front", "back", "left", "right"].entries()) await slots.nth(i).setInputFiles(photo(side));
+  await page.getByRole("button", { name: "Add an option" }).click();
+  await page.locator("#options .part").fill("Belt");
+  await page.locator("#options .choice .label").nth(0).fill("Loose");
+  await page.locator("#options .choice .label").nth(1).fill("Belted");
+  await page.locator("#options .choice .note input").nth(1).fill("Same coat with a pink belt at the waist.");
+  await page.getByRole("button", { name: "Save look" }).click();
+  await expect(page.getByRole("heading", { name: "Saved" })).toBeVisible();
+  try {
+    const waiting = (await (await request.get("/inbox")).json()).looks.find((look) => look.id === id);
+    expect(waiting).toMatchObject({ name, price: 940, front: `/inbox/${id}/front.jpg` });
+    expect((await (await request.get(waiting.front)).body()).length).toBe(statSync(photo("front")).size);
+    await page.goto("/");
+    await page.getByRole("radio", { name: "Runway", exact: true }).click();
+    await expect(page.getByRole("list", { name: "Looks in fitting" }).getByText(name)).toBeVisible();
+  } finally {
+    expect((await request.delete(`/inbox/${id}`, { headers: INBOX })).status()).toBe(200);
+  }
+  expect((await (await request.get("/inbox")).json()).looks.some((look) => look.id === id)).toBe(false);
+  expect(problems).toEqual([]);
+});
+
+test("the coat built from uploaded photos walks the runway", async ({ page }) => {
+  const problems = watch(page);
+  await openRunway(page);
+  await page.getByRole("radio", { name: "Peony", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Peony Coat" })).toBeVisible();
+  await stage(page, "advance", 2);
+  await stage(page, "advance", 2);
+  for (let i = 0; i < 4; i += 1) await page.getByRole("button", { name: "Turn right" }).click();
+  await expect.poll(() => yawAfter(page, 0.5), { timeout: 15_000 }).toBeCloseTo(0.5, 2);
+  await page.getByRole("radio", { name: "Editorial", exact: true }).click();
+  await expect.poll(async () => (await stage(page, "advance", 0.5), (await stage(page, "info")).pose), { timeout: 15_000 }).toBe("edit");
+  expect(await missingAfter(page, 1)).toEqual([]);
   expect(problems).toEqual([]);
 });

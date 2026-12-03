@@ -46,6 +46,7 @@ function Option({ option, value, onChange }) {
       <p className="text-[14px] text-ink-soft">
         {option.label}
         {swatch && <span className="ml-2 font-medium text-foreground">{current?.name}</span>}
+        {option.note && <span className="ml-2">· {option.note}</span>}
       </p>
       <ToggleGroup type="single" spacing={swatch ? 1 : 2} value={value} onValueChange={(next) => next && onChange(next)} aria-label={option.label} className="mt-2 flex-wrap">
         {option.values.map((v) =>
@@ -73,7 +74,21 @@ function Option({ option, value, onChange }) {
   );
 }
 
-export default function PieceCard({ room, pieces, piece, state, onPiece, onChoose, onAdd }) {
+function Fitting({ looks }) {
+  return (
+    <ul aria-label="Looks in fitting" className="-mt-3 flex flex-wrap gap-2">
+      {looks.map((look) => (
+        <li key={look.id} className="flex h-10 items-center gap-2 rounded-full bg-well pr-3.5 pl-1 text-[14px]">
+          <img src={look.front} alt="" className="size-8 rounded-full object-cover object-top" />
+          <span className="font-medium">{look.name}</span>
+          <span className="text-ink-soft">In fitting</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export default function PieceCard({ room, pieces, piece, state, fitting, onPiece, onChoose, onAdd }) {
   const price = useCounted(priceOf(piece, state));
   const [added, setAdded] = useState(false);
   useEffect(() => {
@@ -97,6 +112,8 @@ export default function PieceCard({ room, pieces, piece, state, onPiece, onChoos
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
+
+      {fitting?.length > 0 && <Fitting looks={fitting} />}
 
       <header>
         <div className="flex items-start justify-between gap-4">

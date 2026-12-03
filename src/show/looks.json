@@ -83,6 +83,26 @@
             }
           }
         }
+      ],
+      "poses": [
+        {
+          "id": "walk",
+          "label": "Walk",
+          "plate": "look_eyelet_pose_walk",
+          "flow": "look_eyelet_pose_walk"
+        },
+        {
+          "id": "hip",
+          "label": "Hip",
+          "plate": "look_eyelet_pose_hip",
+          "flow": "look_eyelet_pose_hip"
+        },
+        {
+          "id": "edit",
+          "label": "Editorial",
+          "plate": "look_eyelet_pose_edit",
+          "flow": "look_eyelet_pose_edit"
+        }
       ]
     },
     {
@@ -132,6 +152,26 @@
             "depth": 0.22
           }
         }
+      ],
+      "poses": [
+        {
+          "id": "walk",
+          "label": "Walk",
+          "plate": "look_bolt_pose_walk",
+          "flow": "look_bolt_pose_walk"
+        },
+        {
+          "id": "hip",
+          "label": "Hip",
+          "plate": "look_bolt_pose_hip",
+          "flow": "look_bolt_pose_hip"
+        },
+        {
+          "id": "edit",
+          "label": "Editorial",
+          "plate": "look_bolt_pose_edit",
+          "flow": "look_bolt_pose_edit"
+        }
       ]
     },
     {
@@ -179,6 +219,26 @@
             "long": 0.9251,
             "short": 0.5742
           }
+        }
+      ],
+      "poses": [
+        {
+          "id": "walk",
+          "label": "Walk",
+          "plate": "look_strata_pose_walk",
+          "flow": "look_strata_pose_walk"
+        },
+        {
+          "id": "hip",
+          "label": "Hip",
+          "plate": "look_strata_pose_hip",
+          "flow": "look_strata_pose_hip"
+        },
+        {
+          "id": "edit",
+          "label": "Editorial",
+          "plate": "look_strata_pose_edit",
+          "flow": "look_strata_pose_edit"
         }
       ]
     },
@@ -236,6 +296,26 @@
             ]
           }
         }
+      ],
+      "poses": [
+        {
+          "id": "walk",
+          "label": "Walk",
+          "plate": "look_gulp_pose_walk",
+          "flow": "look_gulp_pose_walk"
+        },
+        {
+          "id": "hip",
+          "label": "Hip",
+          "plate": "look_gulp_pose_hip",
+          "flow": "look_gulp_pose_hip"
+        },
+        {
+          "id": "edit",
+          "label": "Editorial",
+          "plate": "look_gulp_pose_edit",
+          "flow": "look_gulp_pose_edit"
+        }
       ]
     },
     {
@@ -284,6 +364,26 @@
             "short": 0.5358
           }
         }
+      ],
+      "poses": [
+        {
+          "id": "walk",
+          "label": "Walk",
+          "plate": "look_lotus_pose_walk",
+          "flow": "look_lotus_pose_walk"
+        },
+        {
+          "id": "hip",
+          "label": "Hip",
+          "plate": "look_lotus_pose_hip",
+          "flow": "look_lotus_pose_hip"
+        },
+        {
+          "id": "edit",
+          "label": "Editorial",
+          "plate": "look_lotus_pose_edit",
+          "flow": "look_lotus_pose_edit"
+        }
       ]
     },
     {
@@ -295,7 +395,27 @@
       "dye": "cobalt",
       "plate": "look_bubble",
       "turn": "look_bubble",
-      "options": []
+      "options": [],
+      "poses": [
+        {
+          "id": "walk",
+          "label": "Walk",
+          "plate": "look_bubble_pose_walk",
+          "flow": "look_bubble_pose_walk"
+        },
+        {
+          "id": "hip",
+          "label": "Hip",
+          "plate": "look_bubble_pose_hip",
+          "flow": "look_bubble_pose_hip"
+        },
+        {
+          "id": "edit",
+          "label": "Editorial",
+          "plate": "look_bubble_pose_edit",
+          "flow": "look_bubble_pose_edit"
+        }
+      ]
     },
     {
       "id": "fan",
@@ -306,7 +426,27 @@
       "dye": "tomato",
       "plate": "look_fan",
       "turn": "look_fan",
-      "options": []
+      "options": [],
+      "poses": [
+        {
+          "id": "walk",
+          "label": "Walk",
+          "plate": "look_fan_pose_walk",
+          "flow": "look_fan_pose_walk"
+        },
+        {
+          "id": "hip",
+          "label": "Hip",
+          "plate": "look_fan_pose_hip",
+          "flow": "look_fan_pose_hip"
+        },
+        {
+          "id": "edit",
+          "label": "Editorial",
+          "plate": "look_fan_pose_edit",
+          "flow": "look_fan_pose_edit"
+        }
+      ]
     },
     {
       "id": "trench",
@@ -317,7 +457,67 @@
       "dye": "butter",
       "plate": "look_trench",
       "turn": "look_trench",
-      "options": []
+      "options": [],
+      "poses": [
+        {
+          "id": "walk",
+          "label": "Walk",
+          "plate": "look_trench_pose_walk",
+          "flow": "look_trench_pose_walk"
+        },
+        {
+          "id": "hip",
+          "label": "Hip",
+          "plate": "look_trench_pose_hip",
+          "flow": "look_trench_pose_hip"
+        },
+        {
+          "id": "edit",
+          "label": "Editorial",
+          "plate": "look_trench_pose_edit",
+          "flow": "look_trench_pose_edit"
+        }
+      ]
+    },
+    {
+      "id": "peony",
+      "name": "Peony Coat",
+      "short": "Peony",
+      "line": "Felted wool in hot peony with a funnel collar and four horn buttons.",
+      "price": 940,
+      "paper": [
+        0.89,
+        0.03,
+        358
+      ],
+      "cards": [
+        "#e3266f",
+        "#f1e2c4",
+        "#1c1c1f"
+      ],
+      "plate": "look_peony",
+      "turn": "look_peony",
+      "options": [],
+      "poses": [
+        {
+          "id": "walk",
+          "label": "Walk",
+          "plate": "look_peony_pose_walk",
+          "flow": "look_peony_pose_walk"
+        },
+        {
+          "id": "hip",
+          "label": "Hip",
+          "plate": "look_peony_pose_hip",
+          "flow": "look_peony_pose_hip"
+        },
+        {
+          "id": "edit",
+          "label": "Editorial",
+          "plate": "look_peony_pose_edit",
+          "flow": "look_peony_pose_edit"
+        }
+      ]
     }
   ]
 }

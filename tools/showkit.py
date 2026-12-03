@@ -11,7 +11,7 @@ import numpy as np, cv2
 from PIL import Image
 
 RAW, OUT, MAN = 'raw', 'packed', 'manifest.json'
-GROUPS = ('plates', 'flows', 'strips', 'flaps', 'rings', 'turns', 'shapes')
+GROUPS = ('plates', 'flows', 'strips', 'flaps', 'rings', 'turns', 'shapes', 'heads')
 M = {g: {} for g in GROUPS}
 if os.path.exists(MAN):
     M.update(json.load(open(MAN)))
@@ -222,9 +222,14 @@ def shape(name, rgb, size=None, q=88):
     if size: pil = pil.resize(size, Image.LANCZOS)
     pil.save(f'{OUT}/shape_{name}.webp', 'WEBP', quality=q, method=6); M['shapes'][name] = {'w': pil.size[0], 'h': pil.size[1]}
 
+def head(name, sheet, box, q=90):
+    """Stores the enlarged head boxes of a turn sheet; box is where they sit in a cell, as fractions."""
+    Image.fromarray((np.clip(sheet, 0, 1) * 255 + 0.5).astype(np.uint8), 'RGBA').save(f'{OUT}/head_{name}.webp', 'WEBP', quality=q, method=6, exact=True)
+    M['heads'][name] = {'box': box}
+
 def drop(group, name):
     """Forgets one packed picture and deletes its file."""
-    prefix = {'plates': '', 'flows': 'flow_', 'turns': 'turn_', 'shapes': 'shape_'}[group]
+    prefix = {'plates': '', 'flows': 'flow_', 'turns': 'turn_', 'shapes': 'shape_', 'heads': 'head_'}[group]
     for ext in ('webp', 'png'):
         f = f'{OUT}/{prefix}{name}.{ext}'
         if os.path.exists(f): os.remove(f)
@@ -245,10 +250,12 @@ def inline(dst):
         L.append(f'  {k.replace("strip_", "")}: {{ {", ".join(e)}, url: "{_uri(k + ".webp")}" }},')
     L += ['};', '', 'export const TURNS = {']
     for k, p in M['turns'].items():
-        zone = f', zone: {json.dumps(p["zone"])}' if 'zone' in p else ''
-        L.append(f'  {k}: {{ w: {p["w"]}, h: {p["h"]}, cols: {p["cols"]}, rows: {p["rows"]}{zone}, url: "{_uri("turn_" + k + ".webp")}" }},')
+        more = ''.join(f', {x}: {json.dumps(p[x])}' for x in ('zone', 'collar') if x in p)
+        L.append(f'  {k}: {{ w: {p["w"]}, h: {p["h"]}, cols: {p["cols"]}, rows: {p["rows"]}{more}, url: "{_uri("turn_" + k + ".webp")}" }},')
     L += ['};', '', 'export const SHAPES = {']
     for k, p in M['shapes'].items(): L.append(f'  {k}: {{ w: {p["w"]}, h: {p["h"]}, url: "{_uri("shape_" + k + ".webp")}" }},')
+    L += ['};', '', 'export const HEADS = {']
+    for k, p in M['heads'].items(): L.append(f'  {k}: {{ box: {json.dumps(p["box"])}, url: "{_uri("head_" + k + ".webp")}" }},')
     L += ['};', '', 'export const FLAPS = ' + json.dumps(M['flaps']) + ';', 'export const RINGS = ' + json.dumps(M['rings']) + ';']
     open(dst, 'w').write('\n'.join(L) + '\n'); print('assets.js', round(os.path.getsize(dst) / 1e6, 2), 'MB')
 def unpack(src):
@@ -261,7 +268,7 @@ def unpack(src):
         open(f'{OUT}/flow_{k}.png', 'wb').write(base64.b64decode(b64)); M['flows'][k] = fields(f)
     for k, f, ext, b64 in line.findall(block('STRIPS')):
         open(f'{OUT}/strip_{k}.webp', 'wb').write(base64.b64decode(b64)); im = Image.open(f'{OUT}/strip_{k}.webp'); M['strips']['strip_' + k] = {'w': im.size[0], 'h': im.size[1], **fields(f)}
-    for group in ('turns', 'shapes'):
+    for group in ('turns', 'shapes', 'heads'):
         if f'export const {group.upper()}' not in txt: continue
         for k, f, ext, b64 in line.findall(block(group.upper())):
             open(f'{OUT}/{group[:-1]}_{k}.webp', 'wb').write(base64.b64decode(b64)); M[group][k] = fields(f)

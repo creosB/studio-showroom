@@ -8,6 +8,7 @@ from mediapipe.tasks.python import vision
 W, H = 512, 768
 TOP, SOLE, PU = 0.0039, 0.9896, 0.4966
 ANGLES = (45, 90, 135, 180, 225, 270, 315)
+HEAD_BOX = (128, 0, 384, 176)
 FACING = (45, 315)
 HAIR, BODY, FACE, CLOTHES = 1, 2, 3, 4
 MODELS = os.environ.get('LOOKKIT_MODELS', '/opt/models')
@@ -96,7 +97,34 @@ def reference(model_a, model_b):
             ref[angle] = {'im': im, 'cat': cat, 'top': top, 'bottom': bottom, 'mask': head_mask(cat, bottom), 'tone': skin_tone(im, cat)}
     for a, b in ((90, 45), (135, 45), (180, 45), (225, 315), (270, 315)): ref[a]['chin'] = ref[b]['bottom']
     for a in FACING: ref[a]['chin'] = ref[a]['bottom']
+    for a in ANGLES:
+        sharp = os.path.join(os.path.dirname(model_a), f'head_{a}.png')
+        if os.path.exists(sharp): ref[a]['sharp'] = rd(sharp)
     return ref
+
+def crisp(view, r, shift):
+    """The head box of one locked view at twice the size: the view enlarged, with the model's sharp head laid over it
+    and tucked under the collar. None when the model has no sharp head for this angle."""
+    if 'sharp' not in r: return None
+    x0, y0, x1, y1 = HEAD_BOX; dx, dy = shift; size = (2 * (x1 - x0), 2 * (y1 - y0))
+    grow = lambda m: cv2.resize(m[y0:y1, x0:x1].astype(np.float32), size, interpolation=cv2.INTER_LINEAR)
+    under = np.clip(cv2.resize(premul(view)[y0:y1, x0:x1], size, interpolation=cv2.INTER_CUBIC), 0, 1)
+    head = cv2.warpAffine(premul(r['sharp']), np.array([[1, 0, 2 * (dx - x0)], [0, 1, 2 * (dy - y0)]], np.float32), size, flags=cv2.INTER_LINEAR, borderValue=0)
+    cat = classes(view); collar = (cat == CLOTHES).astype(np.float32); collar[: int(r['top'] + dy + 0.62 * (r['bottom'] - r['top']))] = 0
+    head *= 1 - cv2.GaussianBlur(grow(collar), (0, 0), 2.0)[..., None]
+    old = cv2.dilate(grow((cat == HAIR) | (cat == FACE)), np.ones((7, 7), np.uint8))
+    old[np.where((head[..., 3] > 0.5).any(1))[0].max() - 4:] = 0
+    under *= 1 - cv2.GaussianBlur(old, (0, 0), 1.0)[..., None]
+    return unpremul(head + under * (1 - head[..., 3:4]))
+
+def crisp_sheet(views, ref, report):
+    """All seven head boxes in the layout of the turn sheet (the front cell stays empty). None without sharp heads."""
+    x0, y0, x1, y1 = HEAD_BOX; w, h = 2 * (x1 - x0), 2 * (y1 - y0); sheet = np.zeros((2 * h, 4 * w, 4), np.float32)
+    for i, a in enumerate(ANGLES, 1):
+        box = crisp(views[a], ref[a], report[a]['shift'])
+        if box is None: return None
+        sheet[(i // 4) * h:(i // 4 + 1) * h, (i % 4) * w:(i % 4 + 1) * w] = box
+    return sheet
 
 def lock(view, cat, ref, angle):
     r = ref[angle]; m = r['mask']; ys, xs = np.where(m > 0); y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1

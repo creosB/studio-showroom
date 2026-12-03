@@ -7,6 +7,7 @@ Every option value after the first adds <key>_<value>_front.png, <key>_<value>_t
 look.json lists up to 5 options: {key, label, values: [[id, label, price add], ...], kind, marks}. The first value is
 what front.png shows. kind hem, doors or zip moves the part and takes two values; anything else is a morph (the
 default) with up to 4 values. marks are optional overrides, except for zip, which needs centre, teeth and travel.
+look.json may list up to 4 poses: [[id, label], ...]; each adds pose_<id>_front.png, the same look in another stance.
 The work folder holds model/<id>/{base,turn_a,turn_b}.png, models/ and pack/. Exit code 1 when the gate fails.
 """
 import argparse, itertools, json, os, re, sys
@@ -26,11 +27,13 @@ from PIL import Image
 import lookkit, turnkit, partkit, showkit, shapekit
 
 GATE = {'face': 0.95, 'head_diff': 1.0, 'turn_match': 0.7, 'turn_head_diff': 1.0, 'outside': 0.001, 'axis_drift': 14.0, 'halo': 120}
-MOST = {'options': 5, 'values': 4}
+MOST = {'options': 5, 'values': 4, 'poses': 4}
+POSE_REACH = 0.16
 MOVES = ('hem', 'doors', 'zip')
 ZIP = {'gap': 0.045, 'reach': 0.16, 'notch': 0.07}
 DOORS = {'depth': 0.22}
 HEM_RISE = 0.16
+COLLAR_ROWS = 0.2
 SEAM_EASE = 0.1
 SEAM_HOLD = 0.05
 SEAM_REACH = 0.08
@@ -182,7 +185,7 @@ def turned(prefix, front, ref, like=None, rows=None, band=None):
         views[a] = toned(views[a], like[a], rows, lambda p: turnkit.skin_weight(p, lab), ref[a]['chin'] + 2)
         if band: edges[a] = edges_of(band, like[a]); views[a] = banded(views[a], like[a], edges[a])
     sheet = turnkit.atlas(front, views)
-    return sheet, views, edges, {'views': rep, **measure(sheet)}
+    return sheet, views, edges, {'views': rep, **measure(sheet)}, turnkit.crisp_sheet(views, ref, rep)
 
 def zone_plate(cover):
     return mask_plate(cv2.GaussianBlur(cv2.dilate(cover, disc(4)).astype(np.float32), (0, 0), 2))
@@ -192,16 +195,16 @@ def turn_zone(front_zone, edges):
     strips = [np.repeat(band_mask(edges[a])[:, None], turnkit.W, 1) for a in turnkit.ANGLES]
     return mask_plate(tiled([cv2.resize(front_zone[..., 3], CELL, interpolation=cv2.INTER_AREA)] + strips))
 
-def pack_turn(name, sheet, zone=None):
+def pack_turn(name, sheet, more):
     im = Image.fromarray((np.clip(sheet, 0, 1) * 255 + 0.5).astype(np.uint8), 'RGBA')
     im.save(f'{showkit.OUT}/turn_{name}.webp', 'WEBP', quality=82, method=6, exact=True)
-    showkit.M['turns'][name] = {'w': im.size[0], 'h': im.size[1], 'cols': 4, 'rows': 2, **({'zone': zone} if zone else {})}
+    showkit.M['turns'][name] = {'w': im.size[0], 'h': im.size[1], 'cols': 4, 'rows': 2, **more}
     relief = tiled([shapekit.bake(c, turnkit.TOP + 0.13) for c in cells(sheet)])
     showkit.shape(f'turn_{name}', relief, size=(relief.shape[1] // 2, relief.shape[0] // 2))
 
 def forget(look):
     mine = lambda name: name == f'look_{look}' or name.startswith(f'look_{look}_') or name == f'mask_{look}'
-    for group in ('plates', 'flows', 'turns'):
+    for group in ('plates', 'flows', 'turns', 'heads'):
         for name in [n for n in showkit.M[group] if mine(n)]: showkit.drop(group, name)
     for name in [n for n in showkit.M['shapes'] if mine(n[5:] if n.startswith('turn_') else n)]: showkit.drop('shapes', name)
 
@@ -216,6 +219,8 @@ def read_spec():
         if o['kind'] not in MOVES + ('morph',): sys.exit(f'option {o["key"]}: unknown kind {o["kind"]}')
         if not 2 <= len(ids) <= MOST['values']: sys.exit(f'option {o["key"]}: 2 to {MOST["values"]} values')
         if o['kind'] == 'zip' and not all(k in o['marks'] for k in ('rows', 'centre', 'teeth', 'travel')): sys.exit(f'option {o["key"]}: a zip needs marks rows, centre, teeth and travel')
+    poses = spec.setdefault('poses', [])
+    if len(poses) > MOST['poses'] or not all(WORD.match(p[0]) for p in poses): sys.exit(f'a look takes at most {MOST["poses"]} poses with lower case ids')
     return spec
 
 def check(report):
@@ -239,8 +244,8 @@ def main():
     ref = turnkit.reference(os.path.join(model, 'turn_a.png'), os.path.join(model, 'turn_b.png'))
     front, locked = lookkit.lock(lookkit.rd(path('front.png')), base)
     report = {'fronts': {name: locked}, 'zones': {}, 'turns': {}}
-    plates, sheets, masks, zones, flows, extra = {name: front}, {}, {}, {}, [], {}
-    sheets[name], views, _, report['turns'][name] = turned('', front, ref)
+    plates, sheets, masks, zones, flows, extra, heads, notes = {name: front}, {}, {}, {}, [], {}, {}, {}
+    sheets[name], views, _, report['turns'][name], heads[name] = turned('', front, ref)
     layered = sum(len(o['values']) - 1 for o in spec['options']) > 1
     entry = {k: spec[k] for k in ('id', 'name', 'short', 'line', 'price')}
     entry.update({'dye': spec['dye']} if spec.get('dye') else {'paper': spec['paper'], 'cards': spec['cards']}, plate=name, turn=name, options=[])
@@ -258,19 +263,25 @@ def main():
             report['zones'][other]['rows'] = rows; ys = np.where(cover.any(1))[0]; span += [ys.min() / cover.shape[0], (ys.max() + 1) / cover.shape[0]]
             plates[other] = worn[value] = alt; part['plates'][value] = part['turns'][value] = other
             band = band_of(cover) if layered else None
-            sheets[other], _, edges, report['turns'][other] = turned(f'{key}_{value}_', alt, ref, views, [r * turnkit.H // front.shape[0] for r in steady], band)
+            sheets[other], _, edges, report['turns'][other], heads[other] = turned(f'{key}_{value}_', alt, ref, views, [r * turnkit.H // front.shape[0] for r in steady], band)
             if layered:
                 zones[f'{other}_zone'] = zone_plate(cover); zones[f'{other}_turnzone'] = turn_zone(zones[f'{other}_zone'], edges)
                 extra[other] = {'zone': f'{other}_zone'}
+                notes[other] = {'zone': f'{other}_turnzone', **({'collar': True} if rows[0] < COLLAR_ROWS else {})}
             if o['kind'] == 'hem': masks[f'{name}_{key}_mask'], motion = hem(front, alt, marks, rows)
             elif o['kind'] == 'doors': masks[f'{name}_{key}_mask'], motion = doors(front, alt, marks)
             elif o['kind'] == 'zip': motion = {'kind': 'zip', 'centre': marks['centre'], **ZIP, 'teeth': marks['teeth'], 'travel': marks['travel']}
         if o['kind'] == 'morph':
             motion = {'kind': 'morph', 'rows': [round(float(min(span)), 3), round(float(max(span)), 3)], 'flows': {}}
             for a, b in itertools.combinations(worn, 2):
-                motion['flows'][f'{a}>{b}'] = f'{name}_{key}_{a}_{b}'; flows.append((f'{name}_{key}_{a}_{b}', worn[a], worn[b]))
+                motion['flows'][f'{a}>{b}'] = f'{name}_{key}_{a}_{b}'; flows.append((f'{name}_{key}_{a}_{b}', worn[a], worn[b], 0.05))
         elif o['kind'] != 'zip': motion = {'kind': motion['kind'], 'mask': f'{name}_{key}_mask', **{k: v for k, v in motion.items() if k != 'kind'}}
         entry['options'].append({**part, 'motion': motion})
+    entry['poses'] = []
+    for pose, label in spec['poses']:
+        stance = f'{name}_pose_{pose}'
+        plates[stance], report['fronts'][stance] = lookkit.lock(lookkit.rd(path(f'pose_{pose}_front.png')), base)
+        flows.append((stance, front, plates[stance], POSE_REACH)); entry['poses'].append({'id': pose, 'label': label, 'plate': stance, 'flow': stance})
     report['failed'] = check(report); report['entry'] = entry
     json.dump(report, open(path('report.json'), 'w'), indent=1)
     os.makedirs(path('built'), exist_ok=True)
@@ -284,8 +295,11 @@ def main():
         showkit.save(key, im, extra=extra.get(key)); showkit.shape(key, shapekit.bake(small(im), lookkit.CHIN / im.shape[0]))
     for key, m in masks.items(): showkit.save(key, mask_plate(m), size=CELL, q=90)
     for key, z in zones.items(): showkit.save(key, z, size=CELL if key.endswith('_zone') else (z.shape[1] // 2, z.shape[0] // 2), q=90)
-    for key, sheet in sheets.items(): pack_turn(key, sheet, f'{key}_turnzone' if key in extra else None)
-    for key, a, b in flows: showkit.flowpair(key, a, b, clampv=0.05)
+    for key, sheet in sheets.items(): pack_turn(key, sheet, notes.get(key, {}))
+    box = [round(v / s, 4) for v, s in zip(turnkit.HEAD_BOX, CELL * 2)]
+    for key, sheet in heads.items():
+        if sheet is not None: showkit.head(key, sheet, box)
+    for key, a, b, reach in flows: showkit.flowpair(key, a, b, clampv=reach)
     showkit.done(); showkit.inline(os.path.join(REPO, 'src', 'show', 'assets.js'))
     book = os.path.join(REPO, 'src', 'show', 'looks.json'); data = json.load(open(book))
     at = next((i for i, l in enumerate(data['looks']) if l['id'] == look), None)

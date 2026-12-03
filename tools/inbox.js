@@ -1,10 +1,11 @@
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const WORD = /^[a-z][a-z0-9]*$/;
 const FILE = /^[a-z][a-z0-9_]*\.(png|jpe?g|webp|heic|heif|json)$/;
 const MOST_BYTES = 25 * 1024 * 1024;
 const LOCAL = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+const TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", heic: "image/heic", heif: "image/heif" };
 
 function reply(res, status, body) {
   res.statusCode = status;
@@ -30,6 +31,17 @@ function bodyOf(req) {
 
 const exists = (target) => stat(target).then(() => true, () => false);
 
+async function waiting(folder) {
+  const names = await readdir(folder).catch(() => []);
+  const looks = await Promise.all(
+    names.filter((name) => WORD.test(name)).map(async (id) => {
+      const brief = await readFile(path.join(folder, id, "brief.json"), "utf8").then(JSON.parse, () => null);
+      return brief && { id, name: brief.name, price: brief.price, front: `/inbox/${id}/${brief.photos.front}`, saved: brief.saved };
+    }),
+  );
+  return looks.filter(Boolean).sort((a, b) => String(a.saved).localeCompare(String(b.saved)));
+}
+
 export function lookInbox({ page, folder }) {
   async function handle(req, res, next) {
     const { pathname } = new URL(req.url, "http://local");
@@ -40,9 +52,21 @@ export function lookInbox({ page, folder }) {
     if (pathname !== "/inbox" && !pathname.startsWith("/inbox/")) return next();
     if (!LOCAL.has(req.socket.remoteAddress)) return reply(res, 403, { error: "local only" });
     const [look, file, extra] = pathname.split("/").slice(2);
-    if (req.method === "GET" && !look) return reply(res, 200, { ok: true });
-    if (req.headers["x-look-inbox"] !== "1" || !WORD.test(look ?? "") || extra) return reply(res, 400, { error: "bad request" });
+    if (req.method === "GET" && !look) return reply(res, 200, { ok: true, looks: await waiting(folder) });
+    if (!WORD.test(look ?? "") || extra) return reply(res, 400, { error: "bad request" });
     const dir = path.join(folder, look);
+    const kind = TYPES[path.extname(file ?? "").slice(1)];
+    if (req.method === "GET" && kind && FILE.test(file)) {
+      const photo = await readFile(path.join(dir, file)).catch(() => null);
+      if (!photo) return reply(res, 404, { error: "not found" });
+      res.setHeader("Content-Type", kind);
+      return res.end(photo);
+    }
+    if (req.headers["x-look-inbox"] !== "1") return reply(res, 400, { error: "bad request" });
+    if (req.method === "DELETE" && !file && (await exists(dir))) {
+      await rm(dir, { recursive: true });
+      return reply(res, 200, { look });
+    }
     if (req.method === "POST" && !file) {
       if (await exists(dir)) return reply(res, 409, { error: "exists" });
       await mkdir(dir, { recursive: true });

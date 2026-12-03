@@ -68,11 +68,12 @@ const swatches = (key, label, set, ids, fallback, adds = {}) => ({
   fallback,
   values: ids.map((id) => ({ id, name: set[id].name, css: set[id].css, add: adds[id] || 0 })),
 });
-const choices = (key, label, fallback, values) => ({
+const choices = (key, label, fallback, values, note) => ({
   key,
   label,
   kind: "choice",
   fallback,
+  note,
   values: values.map(([id, name, add = 0]) => ({ id, name, add })),
 });
 
@@ -91,13 +92,19 @@ const toteHeights = {
 };
 
 const RUNWAY_SIZE = 0.94;
+const POSE = "pose";
+const STAND = "stand";
 const fabric = (fallback) => swatches("colour", "Colour", FABRIC, Object.keys(FABRIC), fallback);
 
 function lookPiece(look) {
   const base = { room: "runway", depth: 0.1, id: look.id, name: look.name, short: look.short, line: look.line, price: look.price };
-  const options = look.options.map((o) => choices(o.key, o.label, o.values[0][0], o.values));
+  const cut = look.options.map((o) => choices(o.key, o.label, o.values[0][0], o.values));
+  const stances = look.poses ?? [];
+  const pose = choices(POSE, "Pose", STAND, [[STAND, "Stand"], ...stances.map((p) => [p.id, p.label])], cut.length ? "Shown as shot" : undefined);
+  const options = stances.length ? [...cut, pose] : cut;
   const parts = look.options.map((o) => ({ key: o.key, from: o.values[0][0], to: o.values[1][0], plates: o.plates, turns: o.turns, motion: o.motion }));
-  const rig = { type: "runway", id: look.id, size: RUNWAY_SIZE, plate: look.plate, turn: look.turn, parts };
+  const poses = Object.fromEntries(stances.map((p) => [p.id, { plate: p.plate, flow: p.flow }]));
+  const rig = { type: "runway", id: look.id, size: RUNWAY_SIZE, plate: look.plate, turn: look.turn, parts, poses };
   if (look.dye) return { ...base, tone: [FABRIC, "colour"], options: [fabric(look.dye), ...options], rig: { ...rig, dye: "colour" } };
   return { ...base, paper: look.paper, options, rig: { ...rig, cards: look.cards.map(swatch) } };
 }
@@ -418,6 +425,15 @@ function toneFrom(entry) {
   };
   tones.set(entry, tone);
   return tone;
+}
+
+export function chosen(piece, state, key, value) {
+  const next = { ...state, [key]: value };
+  const parts = piece.rig.parts;
+  if (!parts || !(POSE in state)) return next;
+  if (key === POSE && value !== STAND) for (const part of parts) next[part.key] = part.from;
+  else if (parts.some((part) => part.key === key && value !== part.from)) next[POSE] = STAND;
+  return next;
 }
 
 export function toneOf(piece, state) {

@@ -729,15 +729,19 @@ const CARDS = [
   { up: 0.28, x: -0.02, tilt: -0.27 },
 ];
 const STOPS = 8;
-const CHANGE = { dur: 2.4, leave: 0.55, spin: [0.03, 0.86], turns: 2, enter: 0.6, rise: 0.28, lag: 0.25 };
-const ARRIVE = { from: 0.75, turn: 0.85 };
-const FLIP = { slow: 0.16, fast: 0.04, squash: 0.1 };
+const CHANGE = { dur: 3, leave: 0.34, spin: [0.08, 0.86], turns: 1, enter: 0.56, rise: 0.3, lag: 0.25 };
+const ARRIVE = { from: 0.75, turn: 0.85, dur: 1.35 };
+const FLIP = { slow: 0.14, fast: 0.04 };
+const PACE = { morph: 2, part: 1.7, swing: 4.6, dye: 1.2, step: 6.5 };
 const SHADE = { x: 0.035, y: 0.045, alpha: 0.14, blur: 4.2 };
 const SHADOW = [0, 0, 0];
 const SMEAR = { from: 0.8, gain: 0.04, most: 0.04 };
 const UNSETTLE = 0.3;
 const MORPH_SPREAD = 1.1;
+const UPRIGHT = "stand";
+const POSE = { dur: 1.5, flash: 0.3, pop: 0.2 };
 const LIT = [1, FIGURE.chin];
+const HEAD_CUT = FIGURE.chin + 0.02;
 const CHIPS = 36;
 const RING_FRONT = 0.25;
 
@@ -765,11 +769,15 @@ class Outfit {
   constructor(cfg, state) {
     this.c = cfg;
     this.parts = cfg.parts.map((part) => ({ part, ...this.rest(part, state[part.key]) }));
-    this.P = cfg.dye ? new Tone(FABRIC[state[cfg.dye]]) : null;
+    this.pose = new Blend(state.pose ?? UPRIGHT, POSE.dur);
+    this.wanted = state;
+    this.posable = true;
+    this.flash = 0;
+    this.P = cfg.dye ? new Tone(FABRIC[state[cfg.dye]], PACE.dye) : null;
     this.cards = this.palette(state).map((colour) => new Tone(colour, 0.9));
   }
   rest(part, value) {
-    return { blend: new Blend(value, part.motion.dur ?? (part.motion.kind === "morph" ? 1.25 : 0.95)), swing: part.motion.kind === "morph" ? null : new Spring(poseOf(part, value), 8.5, 0.6) };
+    return { blend: new Blend(value, part.motion.dur ?? (part.motion.kind === "morph" ? PACE.morph : PACE.part)), swing: part.motion.kind === "morph" ? null : new Spring(poseOf(part, value), PACE.swing, 0.6) };
   }
   palette(state) {
     if (!this.c.dye) return this.c.cards;
@@ -777,24 +785,40 @@ class Outfit {
     return [fabric, fabric.tint, fabric.shade];
   }
   moves(state) {
-    return this.parts.some((p) => state[p.part.key] !== p.blend.goal);
+    return (state.pose ?? UPRIGHT) !== this.pose.goal || this.parts.some((p) => state[p.part.key] !== p.blend.goal);
   }
   set(state, settle) {
-    for (const p of this.parts) {
-      const value = state[p.part.key];
-      if (settle) Object.assign(p, this.rest(p.part, value));
-      else if (value !== p.blend.goal) {
-        for (const other of this.parts) if (other !== p && (other.blend.moving || other.swing?.busy)) Object.assign(other, this.rest(other.part, other.blend.goal));
+    this.wanted = state;
+    if (settle) {
+      this.pose = new Blend(state.pose ?? UPRIGHT, POSE.dur);
+      for (const p of this.parts) Object.assign(p, this.rest(p.part, state[p.part.key]));
+    }
+    this.tint(state);
+  }
+  busy(p) {
+    return p.blend.moving || Boolean(p.swing?.busy);
+  }
+  follow() {
+    const pose = this.wanted.pose ?? UPRIGHT;
+    const standing = !this.pose.moving && this.pose.a === UPRIGHT;
+    if (standing) {
+      for (const p of this.parts) {
+        const value = this.wanted[p.part.key];
+        if (value === p.blend.goal) continue;
+        for (const other of this.parts) if (other !== p && this.busy(other)) Object.assign(other, this.rest(other.part, other.blend.goal));
         p.blend.set(value);
       }
     }
-    this.tint(state);
+    const dressed = this.parts.every((p) => !this.busy(p) && p.blend.a === this.wanted[p.part.key]);
+    if (pose !== this.pose.goal && (dressed || pose === UPRIGHT)) this.pose.set(pose);
   }
   tint(state) {
     this.P?.set(FABRIC[state[this.c.dye]]);
     this.palette(state).forEach((colour, i) => this.cards[i].set(colour));
   }
   update(dt) {
+    this.follow();
+    if (this.posable) this.pose.update(dt);
     for (const { part, blend: s, swing } of this.parts) {
       s.update(dt);
       if (!swing) continue;
@@ -813,8 +837,20 @@ class Outfit {
   worn(p) {
     return p.blend.moving && p.blend.t > 0.5 ? p.blend.b : p.blend.a;
   }
+  stance(pose) {
+    return pose === UPRIGHT ? this.named("plates", this.c.plate, (p) => this.worn(p)) : this.c.poses[pose].plate;
+  }
   front() {
-    return this.named("plates", this.c.plate, (p) => this.worn(p));
+    return this.stance(this.pose.moving && this.pose.t > 0.5 ? this.pose.b : this.pose.a);
+  }
+  strike(pen, at, dressed) {
+    const { a, b, t } = this.pose;
+    const flow = a === UPRIGHT ? this.c.poses[b].flow : b === UPRIGHT ? this.c.poses[a].flow : null;
+    this.posable = pen.has(this.stance(b)) && (!flow || pen.hasFlow(flow));
+    this.flash = POSE.flash * Math.exp(-(((t - 0.5) / POSE.pop) ** 2)) * smooth(0, 0.12, Math.min(t, 1 - t));
+    const look = { ...dressed, flash: this.flash };
+    if (flow) return pen.morph(this.stance(a), this.stance(b), flow, a !== UPRIGHT, ease(t), at, look);
+    return pen.blend({ plate: this.stance(a) }, { plate: this.stance(b) }, t, at, look);
   }
   sheet() {
     return this.named("turns", this.c.turn, (p) => this.worn(p));
@@ -833,7 +869,10 @@ class Outfit {
   draw(pen, at, look) {
     const dressed = { P: this.P, dyeP: GARMENT_DYE, ...look };
     pen.hasTurn(this.sheet());
-    const live = this.parts.find((p) => p.blend.moving || p.swing?.busy);
+    this.flash = 0;
+    if (this.pose.moving) return this.strike(pen, at, dressed);
+    for (const pose of Object.values(this.c.poses)) pen.has(pose.plate);
+    const live = this.parts.find((p) => this.busy(p));
     if (!live) return pen.view({ plate: this.front() }, at, dressed);
     const { part, blend: s, swing } = live;
     const m = part.motion;
@@ -880,7 +919,7 @@ class RunwayRig {
     this.patience = 0;
     this.queued = null;
     this.arrive = -0.4;
-    this.yaw = new Spring(ARRIVE.from, 9, 0.85);
+    this.yaw = new Spring(ARRIVE.from, PACE.step, 0.9);
     this.facing = Math.round(ARRIVE.from * STOPS);
     this.last = this.facing;
     this.flip = 1;
@@ -944,7 +983,7 @@ class RunwayRig {
     const stalled = this.held && L.moving && L.dir > 0 && L.t >= CHANGE.spin[0] - 0.02 && this.patience < 2;
     this.patience = stalled ? this.patience + dt : 0;
     if (!stalled) L.update(dt);
-    this.arrive = Math.min(1, this.arrive + dt / 0.95);
+    this.arrive = Math.min(1, this.arrive + dt / ARRIVE.dur);
     const leg = L.moving ? `${L.a}>${L.b}` : "";
     if (leg && leg !== this.leg) {
       this.spinFrom = frac(this.yaw.x);
@@ -1001,6 +1040,13 @@ class RunwayRig {
   spin() {
     return { turn: this.ring.x, blur: this.ring.v * 0.03 };
   }
+  flash() {
+    return this.outfits.get(this.worn).flash;
+  }
+  pose() {
+    const { pose } = this.outfits.get(this.worn);
+    return pose.moving ? null : pose.a;
+  }
   place(pen, outfit, risen, left) {
     const { rects, turns, on } = this.sweep;
     const k = this.tall;
@@ -1038,13 +1084,13 @@ class RunwayRig {
     const cell = (index) => ((index % STOPS) + STOPS) % STOPS;
     const swap = to ? (this.spinTo - 0.5) * STOPS : Infinity;
     const wearer = (index) => (index >= swap ? to : from);
-    const look = { sweep: this.sweep, smear: Math.min(SMEAR.most, Math.max(0, Math.abs(this.rate) - SMEAR.from) * SMEAR.gain), lit: LIT };
+    const look = { sweep: this.sweep, smear: this.look.moving ? Math.min(SMEAR.most, Math.max(0, Math.abs(this.rate) - SMEAR.from) * SMEAR.gain) : 0, lit: LIT };
     const outfit = wearer(this.facing);
     const shown = outfit.view(pen, cell(this.facing));
     pen.view(shown, { ...at, x: SHADE.x * this.size, y: SHADE.y * this.size }, { sweep: this.sweep, tint: SHADOW, alpha: SHADE.alpha, blur: SHADE.blur, shade: true });
     if (this.flip < 1) {
       const before = wearer(this.last);
-      return pen.blend(before.view(pen, cell(this.last)), shown, this.flip, at, { split: { a: before.colour(), b: outfit.colour() }, axis: FIGURE.pu, swivel: FLIP.squash, ...look });
+      return pen.blend(before.view(pen, cell(this.last)), shown, this.flip, at, { split: { a: before.colour(), b: outfit.colour() }, headCut: HEAD_CUT, ...look });
     }
     if (cell(this.facing) === 0) return outfit.draw(pen, at, look);
     return pen.view(shown, at, { P: outfit.P, dyeP: GARMENT_DYE, ...look });

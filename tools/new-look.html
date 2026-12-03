@@ -144,8 +144,8 @@
     </main>
 
     <main id="done" class="done" hidden>
-      <h1>Saved</h1>
-      <p class="lead" id="done-line"></p>
+      <h1 id="done-title">Saved</h1>
+      <p class="lead" id="done-line" role="status"></p>
       <div class="row">
         <button type="button" class="quiet" id="another">Add another look</button>
         <a class="back" href="/">Back to the runway</a>
@@ -327,6 +327,7 @@
 
       async function send(path, method, body) {
         const answer = await fetch(path, { method, body, headers: { "x-look-inbox": "1" } });
+        await answer.arrayBuffer();
         if (!answer.ok) throw Object.assign(new Error("failed"), { status: answer.status });
       }
 
@@ -337,22 +338,33 @@
         status.textContent = wrong ? "A few things are missing above." : "";
         if (wrong) return document.querySelector(".wrong:not(:empty)")?.scrollIntoView({ block: "center" });
         $("save").disabled = true;
+        const sent = `${files.length} ${files.length === 1 ? "photo" : "photos"}`;
+        let made = false;
         try {
           await send(`/inbox/${brief.id}`, "POST");
+          made = true;
+          await send(`/inbox/${brief.id}/brief.json`, "PUT", JSON.stringify({ ...brief, saved: new Date().toISOString() }, null, 2));
+          shown(true);
+          $("done-title").textContent = "On its way";
           for (const [i, [name, file]] of files.entries()) {
-            status.textContent = `Saving photo ${i + 1} of ${files.length}`;
+            $("done-line").textContent = `${brief.name} is going to the studio. Sending photo ${i + 1} of ${files.length}.`;
             await send(`/inbox/${brief.id}/${name}`, "PUT", file);
           }
-          await send(`/inbox/${brief.id}/brief.json`, "PUT", JSON.stringify({ ...brief, saved: new Date().toISOString() }, null, 2));
-          $("done-line").textContent = `${brief.name} is in the studio inbox with ${files.length} ${files.length === 1 ? "photo" : "photos"}. It joins the Runway once the model is dressed and the look is built.`;
-          $("brief").hidden = $("bar").hidden = true;
-          $("done").hidden = false;
-          scrollTo(0, 0);
+          $("done-title").textContent = "Saved";
+          $("done-line").textContent = `${brief.name} is in the studio inbox with ${sent}. It shows on the Runway as in fitting until the model is dressed and the look is built.`;
         } catch (error) {
+          if (made) send(`/inbox/${brief.id}`, "DELETE").catch(() => {});
+          shown(false);
           status.className = "bad";
-          status.textContent = error.status === 409 ? "A look with this name is already in the inbox. Change the name." : error.status === 413 ? "One photo is over 25 MB. Use a smaller one." : "Could not save. This page only saves on the studio computer.";
+          status.textContent = error.status === 409 ? "A look with this name is already in the inbox. Change the name." : error.status === 413 ? "One photo is over 25 MB. Use a smaller one. Nothing was saved." : error.status ? "Could not save. Your form is still here, try again." : "Could not save. This page only saves on the studio computer.";
         }
         $("save").disabled = false;
+      }
+
+      function shown(done) {
+        $("brief").hidden = $("bar").hidden = done;
+        $("done").hidden = !done;
+        if (done) scrollTo(0, 0);
       }
 
       for (const [key, name, hint] of SIDES) $("shots").append(slot(key, name, hint));

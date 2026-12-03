@@ -1,4 +1,4 @@
-import { FLOWS, PLATES, SHAPES, STRIPS, TURNS } from "./assets";
+import { FLOWS, HEADS, PLATES, SHAPES, STRIPS, TURNS } from "./assets";
 import { pieceById, piecesIn, roomById, toneOf } from "./catalog";
 import { createRenderer } from "./gl";
 import { createRig, lightNeedsOf, needsOf } from "./rigs";
@@ -18,6 +18,8 @@ const EYE = [0, 0.25, 2.6];
 const WALL_DEPTH = 0.62;
 const COVE = 0.3;
 const LIGHT = [-1.25, 1.35, 1.9];
+const FLASH_ON_SET = 0.35;
+const HEAD_BOX = ((box) => [box[0], box[1], box[2] - box[0], box[3] - box[1]])(Object.values(HEADS)[0]?.box ?? WHOLE);
 const LUMA = [0.2126, 0.7152, 0.0722];
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -86,6 +88,14 @@ export function createStage(canvas, hooks = {}) {
       .finally(() => {
         entry.done = true;
       });
+    const head = kind === "turn" && HEADS[name];
+    if (head) {
+      loadImage(head.url)
+        .then((img) => {
+          if (!dead && store.get(key) === entry) entry.head = r.texture(img);
+        })
+        .catch(() => {});
+    }
     const shape = SHAPES[shapeName(kind, name)];
     if (shape) {
       loadImage(shape.url)
@@ -109,7 +119,14 @@ export function createStage(canvas, hooks = {}) {
     if (!drawn || !shaped) return;
     entry.tex = r.compose(under.tex, over.map(([picture, zone]) => [picture.tex, zone.tex]), size.w, size.h, false);
     if (relief) entry.shape = r.compose(under.shape, over.map(([picture, zone]) => [picture.shape, zone.tex]), relief.w, relief.h, true);
+    entry.head = (over.find(([picture], i) => SOURCES[entry.kind][alts[i][0].split(":")[1]].collar)?.[0] ?? under).head;
+    entry.borrowed = true;
     entry.done = true;
+  }
+  function drop(entry) {
+    if (entry.tex) r.release(entry.tex);
+    if (entry.shape) r.release(entry.shape);
+    if (entry.head && !entry.borrowed) r.release(entry.head);
   }
   const texOf = (key) => want(key).tex;
   const settled = (keys) => keys.every((key) => want(key).done);
@@ -119,8 +136,7 @@ export function createStage(canvas, hooks = {}) {
       const total = [...store.values()].filter((e) => e.kind === kind).length;
       entries.sort((a, b) => a[1].used - b[1].used);
       for (let i = 0; i < total - LIMITS[kind] && i < entries.length; i += 1) {
-        if (entries[i][1].tex) r.release(entries[i][1].tex);
-        if (entries[i][1].shape) r.release(entries[i][1].shape);
+        drop(entries[i][1]);
         store.delete(entries[i][0]);
       }
     }
@@ -256,9 +272,18 @@ export function createStage(canvas, hooks = {}) {
     r.bind(4, shapeB?.tex);
     const lit = shapeA && look.lit ? look.lit : UNLIT;
     gl.uniform2f(u.uRelight, lit[0] * Math.min(shapeA?.gain ?? 0, shapeB?.gain ?? 0), lit[1]);
-    gl.uniform2f(u.uTurn, look.axis ?? 0.5, look.swivel ?? 0);
     gl.uniform3fv(u.uFront, look.front ?? NO_FRONT);
     gl.uniform1f(u.uShade, look.shade ? 1 : 0);
+    gl.uniform1f(u.uFlash, look.flash ?? 0);
+    gl.uniform1i(u.uHeadA, 5);
+    gl.uniform1i(u.uHeadB, 6);
+    r.bind(5, look.headA?.tex);
+    r.bind(6, look.headB?.tex);
+    gl.uniform4fv(u.uHeadCellA, look.headA?.cell ?? WHOLE);
+    gl.uniform4fv(u.uHeadCellB, look.headB?.cell ?? WHOLE);
+    gl.uniform4fv(u.uHeadBox, HEAD_BOX);
+    gl.uniform2f(u.uHeadOn, look.headA ? 1 : 0, look.headB ? 1 : 0);
+    gl.uniform1f(u.uHeadCut, look.headCut ?? -1);
     gl.uniform1f(u.uMode, mode);
     gl.uniform1f(u.uT, t);
     gl.uniform1f(u.uPx, px);
@@ -361,7 +386,8 @@ export function createStage(canvas, hooks = {}) {
       if (!view.turn) return { tex: texOf(`plate:${view.plate}`), cell: WHOLE, meta, shape: shapeOf(`plate:${view.plate}`) };
       const sheet = TURNS[rootOf(view.turn)];
       const cell = [(view.index % sheet.cols) / sheet.cols, Math.floor(view.index / sheet.cols) / sheet.rows, 1 / sheet.cols, 1 / sheet.rows];
-      return { tex: texOf(`turn:${view.turn}`), cell, meta, shape: shapeOf(`turn:${view.turn}`) };
+      const head = store.get(`turn:${view.turn}`)?.head;
+      return { tex: texOf(`turn:${view.turn}`), cell, meta, shape: shapeOf(`turn:${view.turn}`), head: head ? { tex: head, cell } : null };
     }
     return {
       time,
@@ -369,13 +395,14 @@ export function createStage(canvas, hooks = {}) {
       prop: set.colour,
       has: (name) => Boolean(texOf(`plate:${name}`)),
       hasTurn: (name) => Boolean(texOf(`turn:${name}`)),
+      hasFlow: (name) => Boolean(texOf(`flow:${name}`)),
       view(view, at, look = {}) {
         const a = source(view);
         if (!a.tex) return;
         const px = corners(a.meta, at);
         const u = r.select("sprite");
         r.bind(0, a.tex);
-        spriteLook(u, a.meta, a.meta, { ...look, cellA: a.cell, shapeA: a.shape }, 0, 0, px);
+        spriteLook(u, a.meta, a.meta, { ...look, cellA: a.cell, shapeA: a.shape, headA: a.head }, 0, 0, px);
         r.draw(quad, 4);
       },
       blend(viewA, viewB, t, at, look = {}) {
@@ -388,7 +415,7 @@ export function createStage(canvas, hooks = {}) {
         r.bind(0, a.tex);
         r.bind(1, b.tex);
         const lit = a.shape && b.shape;
-        spriteLook(u, a.meta, b.meta, { ...look, cellA: a.cell, cellB: b.cell, shapeA: lit ? a.shape : null, shapeB: b.shape }, 4, t, px);
+        spriteLook(u, a.meta, b.meta, { ...look, cellA: a.cell, cellB: b.cell, shapeA: lit ? a.shape : null, shapeB: b.shape, headA: a.head, headB: b.head }, 4, t, px);
         r.draw(quad, 4);
       },
       part(nameA, nameB, motion, pose, at, look = {}) {
@@ -542,7 +569,7 @@ export function createStage(canvas, hooks = {}) {
       shape: set.shape,
       wall: set.wall,
       plinthColour: set.colour,
-      light: [LIGHT[0], LIGHT[1], LIGHT[2], 1.16 * set.dim],
+      light: [LIGHT[0], LIGHT[1], LIGHT[2], 1.16 * set.dim * (1 + FLASH_ON_SET * (lead.rig?.flash?.() ?? 0))],
       ring: [spin.turn, set.ring, spin.blur],
       fill: [0.4, 0.16, 0.014, 0.1],
       extent: [extent.x0, extent.y0, 1 / extent.w, 1 / extent.h],
@@ -687,16 +714,13 @@ export function createStage(canvas, hooks = {}) {
       sizeCanvas(size.w, size.h, size.dpr || 1);
     },
     info() {
-      return { quality, base: tuning.base, yaw: lead?.rig?.yaw?.x ?? null, view: { ...view }, set: { ...set }, actors: actors.map((a) => [a.piece.id, a.phase, +a.p.toFixed(2)]), textures: store.size, size, canvas: [canvas.width, canvas.height], missing: [...store.entries()].filter(([, e]) => e.done && !e.tex).map(([key, e]) => [key, e.error]) };
+      return { quality, base: tuning.base, yaw: lead?.rig?.yaw?.x ?? null, pose: lead?.rig?.pose?.() ?? null, heads: [...store.values()].filter((e) => e.head).length, view: { ...view }, set: { ...set }, actors: actors.map((a) => [a.piece.id, a.phase, +a.p.toFixed(2)]), textures: store.size, size, canvas: [canvas.width, canvas.height], missing: [...store.entries()].filter(([, e]) => e.done && !e.tex).map(([key, e]) => [key, e.error]) };
     },
     destroy() {
       dead = true;
       cancelAnimationFrame(raf);
       canvas.removeEventListener("webglcontextlost", onLost);
-      for (const entry of store.values()) {
-        if (entry.tex) r.release(entry.tex);
-        if (entry.shape) r.release(entry.shape);
-      }
+      for (const entry of store.values()) drop(entry);
       store.clear();
     },
   };

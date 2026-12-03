@@ -6,7 +6,7 @@ import PieceCard from "./PieceCard";
 import RoomNav from "./RoomNav";
 import Stage from "./Stage";
 import Wordmark from "./Wordmark";
-import { PIECES, defaultsOf, pieceById, piecesIn, roomById, toneOf } from "./show/catalog";
+import { PIECES, chosen, defaultsOf, pieceById, piecesIn, roomById, toneOf } from "./show/catalog";
 
 const START = "tote";
 
@@ -44,14 +44,23 @@ function Turner({ onTurn, className }) {
   );
 }
 
-function NewLook() {
-  const [open, setOpen] = useState(false);
+function useInbox() {
+  const [inbox, setInbox] = useState(null);
   useEffect(() => {
-    fetch("/inbox")
-      .then((answer) => setOpen(answer.ok && (answer.headers.get("content-type") ?? "").includes("json")))
-      .catch(() => {});
+    const read = () =>
+      fetch("/inbox")
+        .then((answer) => (answer.ok && (answer.headers.get("content-type") ?? "").includes("json") ? answer.json() : null))
+        .then((found) => setInbox(found && found.looks.filter((look) => !pieceById[look.id])))
+        .catch(() => {});
+    read();
+    const again = () => document.visibilityState === "visible" && read();
+    document.addEventListener("visibilitychange", again);
+    return () => document.removeEventListener("visibilitychange", again);
   }, []);
-  if (!open) return null;
+  return inbox;
+}
+
+function NewLook() {
   return (
     <Button
       asChild
@@ -80,6 +89,7 @@ export default function App() {
   const card = useRef(null);
   const bagCount = useRef(null);
   const stage = useRef(null);
+  const inbox = useInbox();
 
   const piece = pieceById[pieceId];
   const room = roomById[piece.room];
@@ -109,7 +119,7 @@ export default function App() {
     setPieceId(id);
   };
   const openRoom = (roomId) => openPiece(lastIn[roomId] || piecesIn(roomId)[0].id);
-  const choose = (key, value) => setChoices((all) => ({ ...all, [pieceId]: { ...all[pieceId], [key]: value } }));
+  const choose = (key, value) => setChoices((all) => ({ ...all, [pieceId]: chosen(piece, all[pieceId], key, value) }));
 
   return (
     <div
@@ -144,7 +154,7 @@ export default function App() {
         <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-2 p-3 @4xl:p-6">
           <Closer on={closer} onToggle={() => setCloser((on) => !on)} labelled className="hidden h-10 px-4 @4xl:inline-flex" />
           {room.turns && <Turner onTurn={(steps) => stage.current?.turn(steps)} />}
-          {room.turns && <NewLook />}
+          {room.turns && inbox && <NewLook />}
         </div>
       </div>
 
@@ -156,7 +166,7 @@ export default function App() {
           <div className="bg-paper px-5 pt-5 @4xl:hidden">
             <RoomNav roomId={room.id} onRoom={openRoom} className="flex-wrap" />
           </div>
-          <PieceCard room={room} pieces={siblings} piece={piece} state={state} onPiece={openPiece} onChoose={choose} onAdd={() => setBag((n) => n + 1)} />
+          <PieceCard room={room} pieces={siblings} piece={piece} state={state} fitting={room.turns ? inbox : null} onPiece={openPiece} onChoose={choose} onAdd={() => setBag((n) => n + 1)} />
         </div>
       </div>
     </div>

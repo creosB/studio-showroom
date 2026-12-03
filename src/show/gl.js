@@ -139,10 +139,17 @@ uniform vec4 uPart;
 uniform vec4 uPart2;
 uniform sampler2D uShapeA;
 uniform sampler2D uShapeB;
-uniform vec2 uTurn;
 uniform vec3 uFront;
 uniform vec2 uRelight;
 uniform float uShade;
+uniform float uFlash;
+uniform sampler2D uHeadA;
+uniform sampler2D uHeadB;
+uniform vec4 uHeadCellA;
+uniform vec4 uHeadCellB;
+uniform vec4 uHeadBox;
+uniform vec2 uHeadOn;
+uniform float uHeadCut;
 varying vec2 vPos;
 uniform vec4 uTint;
 uniform vec4 uMono;
@@ -158,6 +165,13 @@ vec4 pick(sampler2D t, vec2 uv, vec4 cell) {
   vec4 sum = vec4(0.0);
   for (int i = 0; i < 11; i++) sum += tap(t, uv + vec2((float(i) / 5.0 - 1.0) * uSmear, 0.0), cell);
   return sum / 11.0;
+}
+vec4 seen(sampler2D t, sampler2D head, vec2 uv, vec4 cell, vec4 headCell, float on) {
+  vec4 base = pick(t, uv, cell);
+  vec2 q = (uv - uHeadBox.xy) / uHeadBox.zw;
+  if (on < 0.5 || q.x <= 0.0 || q.x >= 1.0 || q.y <= 0.0 || q.y >= 1.0) return base;
+  float inset = min(min(q.x, 1.0 - q.x) * uHeadBox.z, (1.0 - q.y) * uHeadBox.w);
+  return mix(base, texture2D(head, headCell.xy + q * headCell.zw, uBias), smoothstep(0.0, 0.012, inset));
 }
 vec3 relit(vec3 c, vec3 shape, vec2 uv, vec2 k) {
   if (k.x <= 0.0 || uv.y <= k.y) return c;
@@ -283,7 +297,7 @@ void main() {
   float lean = 0.0;
   vec4 result;
   if (uMode < 0.5) {
-    vec4 a = pick(uA, uv, uCellA);
+    vec4 a = seen(uA, uHeadA, uv, uCellA, uHeadCellA, uHeadOn.x);
     result = vec4(paint(a, uRefPA, uRefMA, uv, 0.0) * a.a, a.a);
   } else if (uMode < 1.5) {
     float t = uT;
@@ -336,11 +350,9 @@ void main() {
     else result = zipPart(b, uv);
     lean = uT;
   } else {
-    float k = smoothstep(0.15, 0.85, uT);
-    vec2 ua = vec2(uTurn.x + (uv.x - uTurn.x) / (1.0 - uTurn.y * uT), uv.y);
-    vec2 ub = vec2(uTurn.x + (uv.x - uTurn.x) / (1.0 - uTurn.y * (1.0 - uT)), uv.y);
-    vec4 a = pick(uA, ua, uCellA);
-    vec4 b = pick(uB, ub, uCellB);
+    float k = mix(smoothstep(0.15, 0.85, uT), step(0.5, uT), 1.0 - smoothstep(uHeadCut, uHeadCut + 0.05, uv.y));
+    vec4 a = seen(uA, uHeadA, uv, uCellA, uHeadCellA, uHeadOn.x);
+    vec4 b = seen(uB, uHeadB, uv, uCellB, uHeadCellB, uHeadOn.y);
     vec3 col = paint(a, uRefPA, uRefMA, uv, 0.0) * a.a * (1.0 - k) + paint(b, uRefPB, uRefMB, uv, 1.0) * b.a * k;
     result = vec4(col, a.a * (1.0 - k) + b.a * k);
     lean = k;
@@ -351,6 +363,7 @@ void main() {
     if (lean > 0.001) shape = mix(shape, texture2D(uShapeB, uCellB.xy + q * uCellB.zw).rgb, lean);
     result.rgb = relit(result.rgb / result.a, shape, uv, uRelight) * result.a;
   }
+  if (uFlash > 0.0) result.rgb += (vec3(result.a) - result.rgb) * uFlash;
   if (uSweep > 0.5 && result.a > 0.003) {
     vec3 c = result.rgb / result.a;
     float grey = toSrgb(vec3(dot(toLinear(c), LUMA))).r;
